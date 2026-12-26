@@ -78,6 +78,7 @@ export default function DashboardPage() {
     queryKey: ['analytics-intelligence'],
     queryFn: analyticsApi.getIntelligence,
   });
+  const missionsQuery = useQuery({ queryKey: ['daily-missions'], queryFn: analyticsApi.getDailyMissions });
 
   const completeTaskMutation = useMutation({
     mutationFn: (taskId: string) => tasksApi.complete(taskId),
@@ -89,6 +90,7 @@ export default function DashboardPage() {
       queryClient.invalidateQueries({ queryKey: ['analytics-overview'] });
       queryClient.invalidateQueries({ queryKey: ['analytics-weekly'] });
       queryClient.invalidateQueries({ queryKey: ['analytics-categories'] });
+      queryClient.invalidateQueries({ queryKey: ['daily-missions'] });
       if (!res.alreadyCompleted && res.coinsAwarded > 0) {
         pushToast(`Task completed! Earned +${res.coinsAwarded} HABITERRA Coins.`);
       }
@@ -126,9 +128,6 @@ export default function DashboardPage() {
     ...categories.map((c) => c.focusMinutes + c.totalTasks * 10)
   );
   const intel = intelligenceQuery.data;
-  const bestTimeSlot = intel?.timeSlots
-    ? [...intel.timeSlots].sort((a, b) => b.focusMin + b.tasks * 10 - (a.focusMin + a.tasks * 10))[0]
-    : null;
   const helpfulInsights = (intel?.insights || []).filter((i) => i.sufficientData).slice(0, 3);
 
   const firstName = user?.fullName.split(' ')[0] || 'Scholar';
@@ -238,6 +237,31 @@ export default function DashboardPage() {
         <div className="min-w-0"><div className="flex flex-wrap items-center gap-3"><p className="text-[11px] font-bold uppercase tracking-[.16em] text-[#907B67]">What should I do now?</p><label className="text-[11px] font-semibold text-[#907B67]">I have <select value={availableMinutes} onChange={(e) => setAvailableMinutes(Number(e.target.value))} className="rounded-lg border border-[#D6BFA5] bg-white px-2 py-1 text-[#244B3C]">{[15,25,45,60,90,120].map((m) => <option key={m} value={m}>{m} min</option>)}</select></label></div>{nextTask ? <><h2 className="mt-1 text-lg font-bold text-[#244B3C]">{nextTask.title}</h2><p className="mt-1 text-xs text-[#907B67]">{nextTask.priorityReason || `${nextTask.category} · ${nextTask.estimatedMinutes} min`} · {nextTask.estimatedMinutes} min {nextTask.estimatedMinutes > availableMinutes ? ' (longer than your available window)' : 'fits your available window'}{energyLevel !== undefined ? ` · energy ${energyLevel}/5` : ''}{nextTask.dueDate ? ` · Due ${new Date(nextTask.dueDate).toLocaleDateString()}` : ''}</p></> : <p className="mt-1 text-sm text-[#907B67]">No unblocked tasks are waiting. Capture something new or take a break.</p>}</div>
         {nextTask && <div className="flex shrink-0 gap-2"><Link href={`/focus?taskId=${nextTask._id}`} className="inline-flex items-center gap-2 rounded-xl bg-[#244B3C] px-4 py-2.5 text-xs font-bold text-white"><Timer className="h-4 w-4" />Focus on this</Link><Link href={`/tasks?task=${nextTask._id}`} className="rounded-xl border border-[#D6BFA5] bg-white px-4 py-2.5 text-xs font-bold text-[#244B3C]">Open task</Link></div>}
       </section>
+
+      {intel?.workload && (
+        <Link href="/consistency" className="habiterra-card flex flex-wrap items-center justify-between gap-3 p-4 transition hover:border-[#A8B9A0]">
+          <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#907B67]">Weekly workload</p><p className="mt-0.5 text-sm font-extrabold text-[#244B3C]">{intel.workload.band} · {intel.workload.score}/100</p><p className="mt-0.5 text-xs text-[#907B67]">{(intel.workload.plannedMinutes / 60).toFixed(1)}h planned of {(intel.workload.availableMinutes / 60).toFixed(1)}h available · {intel.workload.deadlineCount} deadlines this week</p></div>
+          <span className="text-xs font-bold text-[#244B3C]">See why & plan gently →</span>
+        </Link>
+      )}
+
+      {missionsQuery.data && (
+        <section className="habiterra-panel p-5" aria-label="Daily missions">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div><h2 className="text-base font-bold text-[#244B3C]">Small wins for your island</h2><p className="text-xs text-[#907B67]">Optional daily missions. Rest days never remove progress or rewards.</p></div>
+            <span className="rounded-full bg-[#A8B9A0]/25 px-3 py-1 text-xs font-bold text-[#244B3C]">Knowledge Garden · {missionsQuery.data.knowledgeGarden.points} points</span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            {missionsQuery.data.missions.map((mission) => (
+              <div key={mission.key} className="rounded-2xl border border-[#E7D4BF] bg-[#FFFDF9] p-3">
+                <div className="flex justify-between gap-2"><p className="text-sm font-bold text-[#244B3C]">{mission.title}</p><span className="shrink-0 text-xs font-bold text-[#907B67]">+{mission.rewardCoins} coins</span></div>
+                <p className="mt-1 text-xs text-[#907B67]">{mission.description}</p>
+                <p className="mt-2 text-xs font-semibold text-[#594536]">{mission.completed ? 'Complete · reward secured' : `${mission.progress}/${mission.target} progress`}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Top 4 Clear Overview & Analytics KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -482,9 +506,9 @@ export default function DashboardPage() {
               Clear overview of your weekly focus minutes, active days, and top subjects.
             </p>
           </div>
-          {bestTimeSlot && (bestTimeSlot.focusMin > 0 || bestTimeSlot.tasks > 0) && (
+          {intel?.studyPatterns.productiveHours.sufficientData && intel.studyPatterns.productiveHours.bestSlot && (
             <span className="rounded-full bg-[#A8B9A0]/25 px-3.5 py-1.5 text-xs font-bold text-[#19392E]">
-              Most Productive Window: {bestTimeSlot.label}
+              Observed active window: {intel.studyPatterns.productiveHours.bestSlot.label}
             </span>
           )}
         </div>
@@ -557,6 +581,22 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+
+        {intel?.studyPatterns && (
+          <div className="space-y-3">
+            <div><h4 className="text-sm font-bold text-[#244B3C]">Study Pattern Intelligence</h4><p className="text-xs text-[#907B67]">These patterns summarize recorded activity; time-of-day observations appear after five task or focus observations.</p></div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-2xl border border-[#D6BFA5]/50 bg-[#FFFDF9] p-4"><p className="text-[10px] font-bold uppercase text-[#907B67]">Typical focus</p><p className="mt-1 text-lg font-extrabold text-[#244B3C]">{intel.studyPatterns.focus.averageMinutes}m avg · {intel.studyPatterns.focus.medianMinutes}m median</p><p className="text-[11px] text-[#907B67]">{intel.studyPatterns.focus.completedSessions} completed · {intel.studyPatterns.focus.interruptedSessions} interrupted</p></div>
+              <div className="rounded-2xl border border-[#D6BFA5]/50 bg-[#FFFDF9] p-4"><p className="text-[10px] font-bold uppercase text-[#907B67]">Time of day</p>{intel.studyPatterns.productiveHours.bestSlot ? <><p className="mt-1 text-lg font-extrabold text-[#244B3C]">{intel.studyPatterns.productiveHours.bestSlot.label}</p><p className="text-[11px] text-[#907B67]">{intel.studyPatterns.productiveHours.observationCount} recorded observations</p></> : <p className="mt-1 text-xs text-[#907B67]">Not enough activity yet ({intel.studyPatterns.productiveHours.observationCount}/5 observations).</p>}</div>
+              <div className="rounded-2xl border border-[#D6BFA5]/50 bg-[#FFFDF9] p-4"><p className="text-[10px] font-bold uppercase text-[#907B67]">Time estimates</p>{intel.studyPatterns.estimationAccuracy.sampleCount >= 4 && intel.studyPatterns.estimationAccuracy.averageDifferencePercent !== null ? <><p className="mt-1 text-lg font-extrabold text-[#244B3C]">{intel.studyPatterns.estimationAccuracy.averageDifferencePercent > 0 ? '+' : ''}{intel.studyPatterns.estimationAccuracy.averageDifferencePercent}%</p><p className="text-[11px] text-[#907B67]">Average actual time difference · {intel.studyPatterns.estimationAccuracy.sampleCount} tasks</p></> : <p className="mt-1 text-xs text-[#907B67]">Need 4 timed completions ({intel.studyPatterns.estimationAccuracy.sampleCount}/4).</p>}</div>
+              <div className="rounded-2xl border border-[#D6BFA5]/50 bg-[#FFFDF9] p-4"><p className="text-[10px] font-bold uppercase text-[#907B67]">Weekly learning</p><p className="mt-1 text-lg font-extrabold text-[#244B3C]">{intel.studyPatterns.weekly.activeStudyDays}/7 active days</p><p className="text-[11px] text-[#907B67]">{intel.studyPatterns.weekly.completedTasks} tasks · {intel.studyPatterns.weekly.learningReviews} reviews · {intel.studyPatterns.weekly.quizzesTaken} quizzes</p></div>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="rounded-2xl bg-[#F7F1E8] p-4"><p className="text-xs font-bold text-[#244B3C]">Focus by category</p>{intel.studyPatterns.focus.byCategory.length ? <div className="mt-2 space-y-1.5">{intel.studyPatterns.focus.byCategory.slice(0, 4).map((item) => <p key={item.category} className="flex justify-between gap-3 text-xs text-[#594536]"><span>{item.category}</span><strong>{item.focusMinutes}m · {item.completedSessions} sessions</strong></p>)}</div> : <p className="mt-1 text-xs text-[#907B67]">Complete a focus session to build this view.</p>}</div>
+              <div className="rounded-2xl bg-[#F7F1E8] p-4"><p className="text-xs font-bold text-[#244B3C]">Supportive suggestions</p><ul className="mt-2 space-y-1.5">{intel.studyPatterns.recommendations.map((recommendation) => <li key={recommendation} className="text-xs text-[#594536]">• {recommendation}</li>)}</ul>{intel.studyPatterns.procrastination.mostPostponedCategory && <p className="mt-2 text-[11px] text-[#907B67]">Most postponed category: {intel.studyPatterns.procrastination.mostPostponedCategory.category}</p>}</div>
+            </div>
+          </div>
+        )}
 
         {/* Simple Subject Breakdown */}
         <div className="rounded-2xl border border-[#D6BFA5]/50 bg-[#FFFDF9] p-5 space-y-3">

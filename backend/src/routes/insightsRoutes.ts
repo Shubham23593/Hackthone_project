@@ -5,6 +5,7 @@ import {
   getCategoryAnalytics,
   getDashboardSummary,
   getProductivityIntelligence,
+  getDailyMissionsOverview,
   getWeeklyAnalytics,
 } from '../controllers/analyticsController';
 import {
@@ -50,6 +51,7 @@ analyticsRouter.get('/weekly', getWeeklyAnalytics);
 analyticsRouter.get('/categories', getCategoryAnalytics);
 analyticsRouter.get('/dashboard', getDashboardSummary);
 analyticsRouter.get('/intelligence', getProductivityIntelligence);
+analyticsRouter.get('/missions/daily', getDailyMissionsOverview);
 
 export const learningRouter = Router();
 learningRouter.use(requireAuth);

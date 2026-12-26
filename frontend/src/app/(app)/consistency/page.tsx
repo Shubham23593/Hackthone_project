@@ -18,12 +18,12 @@ import {
 import { useToast } from '@/components/providers/AppProviders';
 import { CircularProgressRing, StatusPill } from '@/components/ui/UiElements';
 import { WorldAssetSprite } from '@/components/world/WorldSprites';
-import { consistencyApi, extractApiError } from '@/lib/api';
+import { analyticsApi, consistencyApi, extractApiError } from '@/lib/api';
 
 const WORLD_RULES = [
   ['Consistent activity', 'Town flourishes & blossoms bloom'],
   ['Daily goals completed', 'Town energy increases'],
-  ['One missed day', 'Growth pauses gently (no punishment)'],
+  ['Take a break', 'Your island, coins, and earned streak progress stay safe'],
   ['Repeated inactivity', 'Energy decreases & gentle mist appears'],
   ['Extended inactivity', 'Construction slows & Recovery Mode activates'],
   ['Recovery completed', 'Town recovers & energy restores'],
@@ -36,6 +36,10 @@ export default function ConsistencyPage() {
   const consistencyQuery = useQuery({
     queryKey: ['consistency'],
     queryFn: consistencyApi.get,
+  });
+  const intelligenceQuery = useQuery({
+    queryKey: ['analytics-intelligence'],
+    queryFn: analyticsApi.getIntelligence,
   });
 
   const [energyLevel, setEnergyLevel] = useState(4);
@@ -155,6 +159,36 @@ export default function ConsistencyPage() {
           </div>
         </div>
       </div>
+
+      {intelligenceQuery.data?.workload && (() => {
+        const workload = intelligenceQuery.data.workload;
+        const bandColor = workload.score >= 81 ? 'text-[#9b4444]' : workload.score >= 66 ? 'text-[#8A5A22]' : 'text-[#244B3C]';
+        return (
+          <section className="habiterra-panel space-y-4 p-5 sm:p-6" aria-label="Workload overview">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-[#244B3C]">This week&apos;s workload</h2>
+                <p className="mt-1 text-xs text-[#907B67]">A planning indicator from your open work and check-ins, not a health diagnosis.</p>
+              </div>
+              <div className="text-right"><p className={`text-2xl font-extrabold ${bandColor}`}>{workload.score}<span className="text-sm">/100</span></p><p className={`text-xs font-bold ${bandColor}`}>{workload.band}</p></div>
+            </div>
+            <div className="h-2.5 overflow-hidden rounded-full bg-[#F7F1E8]" role="meter" aria-label={`Workload score ${workload.score} out of 100`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={workload.score}>
+              <div className={`h-full rounded-full ${workload.score >= 81 ? 'bg-[#C36B62]' : workload.score >= 66 ? 'bg-[#C18B4A]' : 'bg-[#6C9779]'}`} style={{ width: `${workload.score}%` }} />
+            </div>
+            <div className="grid gap-2 sm:grid-cols-4">
+              <div className="rounded-xl bg-[#F7F1E8] p-3"><p className="text-[10px] font-bold uppercase text-[#907B67]">Planned</p><p className="mt-1 text-sm font-extrabold text-[#244B3C]">{(workload.plannedMinutes / 60).toFixed(1)}h</p></div>
+              <div className="rounded-xl bg-[#F7F1E8] p-3"><p className="text-[10px] font-bold uppercase text-[#907B67]">Available</p><p className="mt-1 text-sm font-extrabold text-[#244B3C]">{(workload.availableMinutes / 60).toFixed(1)}h</p></div>
+              <div className="rounded-xl bg-[#F7F1E8] p-3"><p className="text-[10px] font-bold uppercase text-[#907B67]">Deadlines · 7 days</p><p className="mt-1 text-sm font-extrabold text-[#244B3C]">{workload.deadlineCount} <span className="text-[10px] font-semibold text-[#907B67]">({workload.dueSoonCount} soon)</span></p></div>
+              <div className="rounded-xl bg-[#F7F1E8] p-3"><p className="text-[10px] font-bold uppercase text-[#907B67]">Overdue</p><p className="mt-1 text-sm font-extrabold text-[#244B3C]">{workload.overdueCount}</p></div>
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div><h3 className="mb-1 text-xs font-bold text-[#594536]">What shaped this score</h3><ul className="space-y-1">{workload.reasons.map((reason) => <li key={reason} className="text-xs text-[#907B67]">• {reason}</li>)}</ul></div>
+              <div><h3 className="mb-1 text-xs font-bold text-[#594536]">A manageable next step</h3><ul className="space-y-1">{workload.recommendations.map((recommendation) => <li key={recommendation} className="text-xs text-[#907B67]">• {recommendation}</li>)}</ul><Link href="/tasks" className="mt-2 inline-flex text-xs font-bold text-[#244B3C] hover:underline">Review and spread tasks →</Link></div>
+            </div>
+            {workload.history.length > 0 && <div><h3 className="mb-2 text-xs font-bold text-[#594536]">Recent check-in trend</h3><div className="flex gap-2 overflow-x-auto">{workload.history.map((day) => <div key={day.dateKey} className="min-w-16 flex-1 rounded-xl bg-[#F7F1E8] p-2 text-center"><p className="text-[9px] font-bold text-[#907B67]">{new Date(`${day.dateKey}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short' })}</p><p className="mt-1 text-xs font-extrabold text-[#244B3C]">{day.reportedLoad === null ? '—' : `${day.reportedLoad}/5`}</p><p className="text-[9px] text-[#907B67]">{day.focusMinutes}m focus</p></div>)}</div></div>}
+          </section>
+        );
+      })()}
 
       {/* Today's Daily Consistency Requirement */}
       {data.dailyConsistencySummary && (

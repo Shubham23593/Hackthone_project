@@ -447,6 +447,13 @@ function WorldBuilderContent() {
         </div>
       </div>
 
+      <div className="pointer-events-none absolute bottom-3 left-3 z-20 max-w-[260px] rounded-2xl border border-[#D6BFA5]/70 bg-[#FFFDF9]/95 px-4 py-3 shadow-lg backdrop-blur-sm">
+        <p className="text-xs font-extrabold text-[#244B3C]">🌱 Knowledge Garden</p>
+        <p className="mt-1 text-[11px] text-[#594536]">{world.knowledgeGarden?.points ?? 0} growth points · {world.knowledgeGarden?.reviewsCompleted ?? 0} reviews · {world.knowledgeGarden?.quizzesCompleted ?? 0} quizzes</p>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#EADCCB]"><div className="h-full rounded-full bg-[#7B9A64] transition-all" style={{ width: `${Math.min(100, ((world.knowledgeGarden?.points ?? 0) % 10) * 10)}%` }} /></div>
+        <p className="mt-1 text-[10px] text-[#907B67]">Garden grows with learning and never loses progress.</p>
+      </div>
+
       {/* Placement Mode Banner */}
       {placingItem && (
         <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 rounded-full bg-[#244B3C] px-5 py-2.5 text-xs font-semibold text-[#FFFDF9] shadow-xl">

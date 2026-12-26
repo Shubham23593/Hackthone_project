@@ -148,15 +148,9 @@ export async function evaluateConsistency(userId: string | Types.ObjectId) {
     if (gap === 1) {
       world.missedDaysCount = Math.max(world.missedDaysCount, 1);
     } else if (gap >= 2) {
-      const penaltyDays = Math.min(gap - 1, 5);
       world.missedDaysCount = gap;
-      world.streakDays = 0;
-      world.energy = Math.max(20, world.energy - penaltyDays * 12);
-      world.consistencyScore = Math.max(25, world.consistencyScore - penaltyDays * 8);
-      if (world.energy <= 45 || gap >= 3) {
-        world.recoveryModeActive = true;
-        await generateRecoveryMissionsIfNeeded(userId);
-      }
+      // A break never removes earned progress. Offer optional recovery missions instead.
+      if (gap >= 3) await generateRecoveryMissionsIfNeeded(userId);
       world.lastActiveDate = todayKey;
     }
   }
@@ -196,7 +190,8 @@ export async function recordPositiveActivity(params: {
   if (qualifiesNow && !alreadyQualifiedToday) {
     if (world.lastActiveDate && world.lastActiveDate !== todayKey) {
       const gap = daysBetween(new Date(`${world.lastActiveDate}T00:00:00`), new Date());
-      world.streakDays = gap <= 1 ? world.streakDays + 1 : 1;
+      // Preserve the best streak through gaps; only consecutive activity grows it.
+      world.streakDays = gap <= 1 ? world.streakDays + 1 : Math.max(1, world.streakDays);
     } else {
       world.streakDays = Math.max(1, world.streakDays);
     }
@@ -331,11 +326,6 @@ export async function simulateMissedDays(userId: string | Types.ObjectId, days =
   const todayKey = getDayKey();
 
   world.missedDaysCount = Math.max(days, world.missedDaysCount + days);
-  world.streakDays = 0;
-  world.energy = 32;
-  world.consistencyScore = Math.max(38, world.consistencyScore - 22);
-  world.recoveryModeActive = true;
-  world.islandHealth = 'slowed';
   await world.save();
 
   await ConsistencyLog.findOneAndUpdate(
@@ -345,8 +335,8 @@ export async function simulateMissedDays(userId: string | Types.ObjectId, days =
       $set: {
         consistencyScore: world.consistencyScore,
         energy: world.energy,
-        islandHealth: 'slowed',
-        note: `Simulated ${days} missed commitment days — gentle recovery mode activated.`,
+        islandHealth: world.islandHealth,
+        note: `Recorded ${days} missed days. Earned progress and island resources were preserved.`,
       },
     },
     { upsert: true, returnDocument: 'after' }

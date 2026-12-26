@@ -123,11 +123,22 @@ async function runAlgorithmUnitTests() {
     estimatedMinutes: 30,
     scheduledStart: busyStart,
     scheduledEnd: busyEnd,
+    isManuallyLocked: true,
+    postponedCount: 0,
+  } as unknown as InstanceType<typeof Task>;
+  const futureDueTask = {
+    _id: new mongoose.Types.ObjectId(),
+    title: 'Prepare next week reading',
+    category: 'Academics',
+    priority: 'medium',
+    status: 'pending',
+    dueDate: new Date(now.getTime() + 4 * 24 * 60 * 60 * 1000),
+    estimatedMinutes: 25,
     postponedCount: 0,
   } as unknown as InstanceType<typeof Task>;
 
   const sched = proposeSmartSchedule({
-    tasks: [mockBusy, ...mockTasks],
+    tasks: [mockBusy, futureDueTask, ...mockTasks],
     user: {
       goals: ['DSA and coding'],
       availability: { dailyHours: 3, preferredTiming: 'evening', focusLength: 25 },
@@ -137,6 +148,14 @@ async function runAlgorithmUnitTests() {
   // Blocked task B must be unscheduled; task A scheduled without overlapping 18:00-18:30
   assert.ok(sched.unscheduled.some((u) => u.taskId === idB.toString()));
   assert.ok(sched.blocks.some((b) => b.taskId === idA.toString()));
+  assert.ok(sched.blocks.some((b) => b.taskId === futureDueTask._id.toString()), 'Future deadline work can be planned early');
+  assert.ok(
+    sched.blocks.every((b) => new Date(b.scheduledEnd) <= busyStart || new Date(b.scheduledStart) >= busyEnd),
+    'Proposed blocks do not overwrite the manually locked interval'
+  );
+  const lowEnergy = proposeSmartSchedule({ tasks: [], user: { goals: [], availability: { dailyHours: 3, preferredTiming: 'evening', focusLength: 25 } }, energyLevel: 1, targetDate: now });
+  const highEnergy = proposeSmartSchedule({ tasks: [], user: { goals: [], availability: { dailyHours: 3, preferredTiming: 'evening', focusLength: 25 } }, energyLevel: 5, targetDate: now });
+  assert.ok(lowEnergy.availableBudgetMinutes < highEnergy.availableBudgetMinutes, 'Check-in energy adjusts the available schedule budget');
 }
 
 async function runApiIntegrationTests() {
@@ -204,6 +223,13 @@ async function runApiIntegrationTests() {
     });
     assert.equal(approve.status, 201);
     assert.equal(approve.data.subtasks.length, 3);
+    assert.deepEqual(approve.data.subtasks.map((step: { projectOrder: number }) => step.projectOrder), [1, 2, 3]);
+    assert.equal(approve.data.subtasks[1].dependsOnTaskId, approve.data.subtasks[0]._id, 'Approved sequence dependencies link to the earlier step');
+    const duplicateApprove = await api(`/api/tasks/${bigId}/subtasks/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ subtasks: dec.data.subtasks.slice(0, 3) }),
+    });
+    assert.equal(duplicateApprove.status, 409, 'The same approved breakdown cannot create duplicate subtasks');
 
     // Postpone task
     const postp = await api(`/api/tasks/${bigId}/postpone`, {
@@ -230,12 +256,27 @@ async function runApiIntegrationTests() {
     assert.equal(apply.status, 200);
     assert.ok(apply.data.updatedCount >= 1);
 
+    const appliedBlock = prop.data.blocks[0] as { taskId: string; scheduledStart: string; scheduledEnd: string };
+    const lockResponse = await api(`/api/tasks/${appliedBlock.taskId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isManuallyLocked: true }),
+    });
+    assert.equal(lockResponse.status, 200);
+    assert.equal(lockResponse.data.task.isManuallyLocked, true);
+    const lockedBlockApply = await api('/api/tasks/schedule/apply', {
+      method: 'POST',
+      body: JSON.stringify({ blocks: [appliedBlock] }),
+    });
+    assert.equal(lockedBlockApply.status, 409, 'A reviewed schedule cannot overwrite a manually locked block');
+    assert.equal(lockedBlockApply.data.code, 'SCHEDULE_BLOCK_LOCKED');
+
     // D: Productivity intelligence insufficient data gating check
     const intel = await api('/api/analytics/intelligence');
     assert.equal(intel.status, 200);
     const trendInsight = intel.data.insights.find((i: { id: string }) => i.id === 'momentum-ema');
     assert.equal(trendInsight.sufficientData, false);
     assert.equal(trendInsight.detectedPattern, 'Not enough data yet.');
+    assert.equal(intel.data.studyPatterns.productiveHours.sufficientData, false, 'Time-of-day claims wait for enough observations');
 
     // E: Learning Effectiveness (Topic -> Flashcard -> SM-2 Review -> Immediate vs Delayed Quiz)
     const topicRes = await api('/api/learning/topics', {
@@ -263,6 +304,27 @@ async function runApiIntegrationTests() {
       method: 'POST',
       body: JSON.stringify({ quizType: 'immediate', totalQuestions: 10, correctCount: 9 }),
     });
+    const gardenWorld = await api('/api/world');
+    assert.equal(gardenWorld.data.world.knowledgeGarden.reviewsCompleted, 1);
+    assert.equal(gardenWorld.data.world.knowledgeGarden.quizzesCompleted, 1);
+    assert.equal(gardenWorld.data.world.knowledgeGarden.points, 4, 'Quiz and review activity grows the garden from real learning activity');
+    for (let i = 0; i < 4; i++) {
+      const extraCard = await api(`/api/learning/topics/${topicId}/flashcards`, {
+        method: 'POST', body: JSON.stringify({ front: `Review ${i}`, back: `Answer ${i}` }),
+      });
+      const extraCardId = extraCard.data.topic.flashcards.at(-1)._id;
+      await api(`/api/learning/topics/${topicId}/flashcards/${extraCardId}/review`, {
+        method: 'POST', body: JSON.stringify({ quality: 4 }),
+      });
+    }
+    const missionsBefore = await api('/api/analytics/missions/daily');
+    const reviewMission = missionsBefore.data.missions.find((mission: { key: string }) => mission.key === 'flashcard_reviews');
+    assert.equal(reviewMission.completed, true);
+    assert.equal(reviewMission.rewardCoinsAwarded, 5, 'Eligible daily mission grants its server-defined reward');
+    const walletAfterMission = missionsBefore.data.missions.reduce((sum: number, mission: { rewardCoinsAwarded: number }) => sum + mission.rewardCoinsAwarded, 0);
+    const missionsAgain = await api('/api/analytics/missions/daily');
+    assert.equal(missionsAgain.data.missions.find((mission: { key: string }) => mission.key === 'flashcard_reviews').rewardCoinsAwarded, 0, 'Daily mission reward is idempotent');
+    assert.equal(walletAfterMission, 5);
     await api(`/api/learning/topics/${topicId}/quiz`, {
       method: 'POST',
       body: JSON.stringify({ quizType: 'delayed', totalQuestions: 10, correctCount: 6 }),
@@ -283,6 +345,14 @@ async function runApiIntegrationTests() {
     });
     assert.equal(checkIn.status, 200);
     assert.equal(checkIn.data.guidance.suggestedMode, 'rest');
+    const workloadIntel = await api('/api/analytics/intelligence');
+    assert.equal(workloadIntel.status, 200);
+    assert.ok(workloadIntel.data.workload.score >= 0 && workloadIntel.data.workload.score <= 100);
+    assert.ok(['Light', 'Balanced', 'Heavy', 'Very high'].includes(workloadIntel.data.workload.band));
+    assert.ok(workloadIntel.data.workload.reasons.length > 0);
+    assert.ok(workloadIntel.data.workload.recommendations.some((item: string) => item.toLowerCase().includes('rest')));
+    assert.ok(workloadIntel.data.studyPatterns.weekly.learningReviews >= 1);
+    assert.ok(workloadIntel.data.studyPatterns.weekly.quizzesTaken >= 2);
 
     // G: Consistency Milestones (15, 30, 60, 100) + Permanent Ownership + Exclusive Market Lock
     const buyExclusive = await api('/api/marketplace/purchase', {

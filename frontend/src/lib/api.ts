@@ -183,8 +183,9 @@ export const tasksApi = {
     isProjectMilestone?: boolean;
     isInbox?: boolean;
     isCalendarCommitment?: boolean;
-    scheduledStart?: string;
-    scheduledEnd?: string;
+    scheduledStart?: string | null;
+    scheduledEnd?: string | null;
+    isManuallyLocked?: boolean;
     dependsOnTaskId?: string | null;
     userPriorityOverride?: boolean;
   }) => {
@@ -573,6 +574,15 @@ export const calendarApi = {
 };
 
 export const analyticsApi = {
+  getDailyMissions: async () => {
+    const { data } = await apiClient.get<{
+      success: boolean;
+      dateKey: string;
+      missions: Array<{ key: string; title: string; description: string; progress: number; target: number; rewardCoins: number; completed: boolean; rewardCoinsAwarded: number; rewardEligible: boolean }>;
+      knowledgeGarden: { points: number; reviewsCompleted: number; quizzesCompleted: number; level: number };
+    }>('/analytics/missions/daily');
+    return data;
+  },
   getDashboard: async () => {
     const { data } = await apiClient.get<{
       success: boolean;
@@ -665,6 +675,30 @@ export const analyticsApi = {
         delayedRetentionAvg: number | null;
         dueFlashcardsCount: number;
         durationCalibrationSlope: number;
+      };
+      workload: {
+        score: number;
+        band: 'Light' | 'Balanced' | 'Heavy' | 'Very high';
+        plannedMinutes: number;
+        availableMinutes: number;
+        deadlineCount: number;
+        dueSoonCount: number;
+        overdueCount: number;
+        highPriorityCount: number;
+        postponedCount: number;
+        consecutiveIntensiveDays: number;
+        recentFocusMinutes: number;
+        reasons: string[];
+        recommendations: string[];
+        history: Array<{ dateKey: string; reportedLoad: number | null; focusMinutes: number; tasksCompleted: number }>;
+      };
+      studyPatterns: {
+        productiveHours: { sufficientData: boolean; observationCount: number; bestSlot: { label: string; completedTasks: number; focusMinutes: number } | null };
+        focus: { averageMinutes: number; medianMinutes: number; completedSessions: number; interruptedSessions: number; byCategory: Array<{ category: string; completedSessions: number; focusMinutes: number }> };
+        estimationAccuracy: { sampleCount: number; averageDifferencePercent: number | null; byCategory: Array<{ category: string; sampleCount: number; averageDifferencePercent: number }> };
+        procrastination: { mostPostponedCategory: { category: string; tasks: number; postponements: number } | null; byCategory: Array<{ category: string; tasks: number; postponements: number }> };
+        weekly: { activeStudyDays: number; focusMinutes: number; completedTasks: number; learningReviews: number; quizzesTaken: number; scheduledTasks: number; completedScheduledTasks: number; scheduledCompletionRate: number };
+        recommendations: string[];
       };
       timeSlots: Array<{ key: string; label: string; tasks: number; focusMin: number; score: number }>;
       trends: Array<{ dateKey: string; rawScore: number; sma7: number; ema: number }>;

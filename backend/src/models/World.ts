@@ -48,6 +48,7 @@ export interface IWorld extends Document {
   recoveryModeActive: boolean;
   blockedTiles: Array<{ x: number; y: number; terrain: 'water' | 'cliff' | 'pond' }>;
   cityMetrics: ICityMetrics;
+  knowledgeGarden: { points: number; reviewsCompleted: number; quizzesCompleted: number; level: number };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -96,6 +97,12 @@ const worldSchema = new Schema<IWorld>(
     lastActiveDate: { type: String, default: '' },
     missedDaysCount: { type: Number, default: 0, min: 0 },
     recoveryModeActive: { type: Boolean, default: false },
+    knowledgeGarden: {
+      points: { type: Number, default: 0, min: 0 },
+      reviewsCompleted: { type: Number, default: 0, min: 0 },
+      quizzesCompleted: { type: Number, default: 0, min: 0 },
+      level: { type: Number, default: 0, min: 0 },
+    },
     blockedTiles: {
       type: [
         {

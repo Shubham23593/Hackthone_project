@@ -385,11 +385,11 @@ export async function completeFocusSession(req: AuthRequest, res: Response, next
     let message = `Completed ${actualDurationMinutes}m focus session on "${linkedTask?.title || atomicSession.title}".`;
     if (linkedTask?.taskType === 'consistency') {
       if (coinsAwarded > 0) {
-        message = `Daily Consistency requirement met! Earned +${coinsAwarded} HABITERRA Coins.`;
+        message = `Daily task complete! Earned +${coinsAwarded} HABITERRA Coins. You'll see this task again after 12:00 AM tomorrow.`;
       } else if (dailyProgress && !dailyProgress.completedToday) {
         message = `Progress saved: ${dailyProgress.focusMinutesToday}/${dailyProgress.requiredFocusMinutes}m (${dailyProgress.sessionsToday}/${dailyProgress.requiredSessions} sessions) toward today's +10 coin reward.`;
       } else {
-        message = `Focus session complete! Today's +10 Daily Consistency reward was already claimed.`;
+        message = `This daily task is complete for today. You'll see it again after 12:00 AM tomorrow.`;
       }
     } else if (linkedTask) {
       message = `Focus complete (${actualDurationMinutes}m logged on "${linkedTask.title}"). Mark the task done when finished to earn +2 coins.`;

@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { z } from 'zod';
 import { env } from '../config/env';
 import { ITask } from '../models/Task';
 import { IUser } from '../models/User';
@@ -131,9 +132,31 @@ export function scoreAndPrioritizeTasks(
 
 export interface SubtaskSuggestion {
   title: string;
+  description?: string;
   category: ITask['category'];
   estimatedMinutes: number;
   priority: ITask['priority'];
+  sequence?: number;
+  dependsOnIndex?: number | null;
+}
+
+const aiSubtaskSchema = z.array(z.object({
+  title: z.string().trim().min(3).max(80),
+  description: z.string().trim().max(400).default(''),
+  category: z.enum(['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal', 'Home', 'Health', 'Social', 'Finance', 'Hobbies', 'Life Admin']),
+  estimatedMinutes: z.number().int().min(10).max(180),
+  priority: z.enum(['low', 'medium', 'high']),
+  sequence: z.number().int().min(1).max(8),
+  dependsOnIndex: z.number().int().min(0).max(7).nullable(),
+})).min(3).max(5);
+
+function orderedFallback(params: Parameters<typeof deterministicDecompose>): SubtaskSuggestion[] {
+  return deterministicDecompose(...params).map((suggestion, index) => ({
+    ...suggestion,
+    description: suggestion.title,
+    sequence: index + 1,
+    dependsOnIndex: index > 0 ? index - 1 : null,
+  }));
 }
 
 function deterministicDecompose(
@@ -172,68 +195,61 @@ export async function decomposeTaskWithAI(params: {
   title: string;
   description?: string;
   category: ITask['category'];
+  priority?: ITask['priority'];
+  dueDate?: Date;
+  dependencyTitle?: string;
   estimatedMinutes: number;
 }): Promise<{ subtasks: SubtaskSuggestion[]; source: 'gemini' | 'deterministic' }> {
-  const { title, description = '', category, estimatedMinutes } = params;
+  const { title, description = '', category, priority = 'medium', dueDate, dependencyTitle, estimatedMinutes } = params;
 
   if (!env.geminiApiKey) {
     return {
-      subtasks: deterministicDecompose(title, category, estimatedMinutes),
+      subtasks: orderedFallback([title, category, estimatedMinutes]),
       source: 'deterministic',
     };
   }
 
   try {
     const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
-    const prompt = `Break this student task into 3 to 5 smaller, concrete, actionable subtasks.
-Return ONLY valid JSON array of objects with keys: "title" (string, <=80 chars), "estimatedMinutes" (number 10-45), "priority" ("low"|"medium"|"high").
-Task: "${title}"
-Description: "${description}"
+    const prompt = `Break this student task into 3 to 5 concrete, actionable steps. Use the task's total estimate and deadline to keep the combined effort realistic. Order steps in a sensible sequence and only add a dependency when a step truly requires an earlier step.
+Return ONLY a JSON array. Every object must have: title (3-80 chars), description (short and actionable), category (one of Academics, DSA, Development, Aptitude, Projects, Personal, Home, Health, Social, Finance, Hobbies, Life Admin), estimatedMinutes (integer 10-180), priority (low|medium|high), sequence (1-based integer), dependsOnIndex (0-based earlier array index or null).
+Task title: ${title}
+Task description: ${description}
 Category: ${category}
-Total Estimated Minutes: ${estimatedMinutes}`;
+Priority: ${priority}
+Deadline: ${dueDate?.toISOString() || 'not set'}
+Prerequisite task: ${dependencyTitle || 'none'}
+Parent estimate: ${estimatedMinutes} minutes`;
 
     const response = await ai.models.generateContent({
       model: 'gemini-2.5-flash',
       contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        temperature: 0.2,
+        maxOutputTokens: 1800,
+        httpOptions: { timeout: 15_000 },
+      },
     });
 
     const raw = response.text?.trim() || '';
-    const jsonMatch = raw.match(/\[[\s\S]*\]/);
-    if (!jsonMatch) {
-      return {
-        subtasks: deterministicDecompose(title, category, estimatedMinutes),
-        source: 'deterministic',
-      };
+    const parsed = JSON.parse(raw) as unknown;
+    const result = aiSubtaskSchema.safeParse(parsed);
+    if (!result.success) return { subtasks: orderedFallback([title, category, estimatedMinutes]), source: 'deterministic' };
+    const clean = result.data
+      .sort((a, b) => a.sequence - b.sequence)
+      .map((suggestion, index) => ({ ...suggestion, sequence: index + 1 }));
+    if (clean.some((suggestion, index) => suggestion.dependsOnIndex !== null && suggestion.dependsOnIndex >= index)) {
+      return { subtasks: orderedFallback([title, category, estimatedMinutes]), source: 'deterministic' };
     }
-
-    const parsed = JSON.parse(jsonMatch[0]) as Array<{
-      title?: string;
-      estimatedMinutes?: number;
-      priority?: string;
-    }>;
-
-    const clean: SubtaskSuggestion[] = parsed
-      .filter((s) => typeof s.title === 'string' && s.title.trim().length >= 3)
-      .slice(0, 5)
-      .map((s) => ({
-        title: s.title!.trim().slice(0, 120),
-        category,
-        estimatedMinutes: Math.max(10, Math.min(60, Number(s.estimatedMinutes) || 25)),
-        priority:
-          s.priority === 'high' || s.priority === 'low' ? s.priority : 'medium',
-      }));
-
-    if (clean.length === 0) {
-      return {
-        subtasks: deterministicDecompose(title, category, estimatedMinutes),
-        source: 'deterministic',
-      };
+    const totalMinutes = clean.reduce((total, suggestion) => total + suggestion.estimatedMinutes, 0);
+    if (totalMinutes > Math.max(estimatedMinutes + 30, Math.round(estimatedMinutes * 1.35))) {
+      return { subtasks: orderedFallback([title, category, estimatedMinutes]), source: 'deterministic' };
     }
-
     return { subtasks: clean, source: 'gemini' };
   } catch {
     return {
-      subtasks: deterministicDecompose(title, category, estimatedMinutes),
+      subtasks: orderedFallback([title, category, estimatedMinutes]),
       source: 'deterministic',
     };
   }
@@ -263,6 +279,7 @@ export function proposeSmartSchedule(params: {
   tasks: ITask[];
   user: Pick<IUser, 'goals' | 'availability'>;
   historicalDurationFactor?: number;
+  energyLevel?: number;
   targetDate?: Date;
 }): {
   blocks: ProposedScheduleBlock[];
@@ -270,14 +287,13 @@ export function proposeSmartSchedule(params: {
   totalScheduledMinutes: number;
   availableBudgetMinutes: number;
 } {
-  const { tasks, user, historicalDurationFactor = 1, targetDate = new Date() } = params;
-  const availableBudgetMinutes = Math.round((user.availability?.dailyHours || 3) * 60);
+  const { tasks, user, historicalDurationFactor = 1, energyLevel = 3, targetDate = new Date() } = params;
+  const energyFactor = 0.7 + Math.max(1, Math.min(5, energyLevel)) * 0.1;
+  const availableBudgetMinutes = Math.max(30, Math.round((user.availability?.dailyHours || 3) * 60 * energyFactor));
   const startHour = TIMING_START_HOUR[user.availability?.preferredTiming || 'evening'] ?? 18;
 
   const dayStart = new Date(targetDate);
   dayStart.setHours(startHour, 0, 0, 0);
-  const dayEnd = new Date(targetDate);
-  dayEnd.setHours(23, 59, 59, 999);
   const now = new Date();
   const cursorStartMin =
     dayStart.getTime() < now.getTime() &&
@@ -285,13 +301,14 @@ export function proposeSmartSchedule(params: {
       ? now.getHours() * 60 + Math.ceil(now.getMinutes() / 15) * 15
       : startHour * 60;
 
-  // Busy intervals from tasks that ALREADY have scheduledStart/scheduledEnd on targetDate
+  // Preserve locked blocks and imported/calendar commitments as fixed busy intervals.
   const busyIntervals: Array<{ startMin: number; endMin: number }> = [];
   for (const t of tasks) {
     if (
       t.status === 'pending' &&
       t.scheduledStart &&
       t.scheduledEnd &&
+      (t.isManuallyLocked || t.isCalendarCommitment) &&
       new Date(t.scheduledStart).toDateString() === dayStart.toDateString()
     ) {
       const s = new Date(t.scheduledStart);
@@ -306,9 +323,17 @@ export function proposeSmartSchedule(params: {
 
   const priorityMap = scoreAndPrioritizeTasks(tasks, user, dayStart);
 
-  // Eligible pending tasks without a schedule yet on this date, sorted by priorityScore desc
+  const targetDateKey = `${dayStart.getFullYear()}-${String(dayStart.getMonth() + 1).padStart(2, '0')}-${String(dayStart.getDate()).padStart(2, '0')}`;
+  // Eligible pending work may be scheduled before its deadline, but locked tasks
+  // and tasks already completed for this date are left alone.
   const pending = tasks
-    .filter((t) => t.status === 'pending' && !t.isInbox && !t.isCalendarCommitment && new Date(t.dueDate) <= dayEnd)
+    .filter((t) =>
+      t.status === 'pending' &&
+      !t.isInbox &&
+      !t.isCalendarCommitment &&
+      !t.isManuallyLocked &&
+      !(t.taskType === 'consistency' && (t.dailyCompletionHistory || []).some((entry) => entry.dateKey === targetDateKey))
+    )
     .sort((a, b) => {
       const pa = priorityMap.get(a._id.toString())?.priorityScore || 0;
       const pb = priorityMap.get(b._id.toString())?.priorityScore || 0;
@@ -319,7 +344,7 @@ export function proposeSmartSchedule(params: {
   const unscheduled: Array<{ taskId: string; title: string; reason: string }> = [];
 
   let cursor = cursorStartMin;
-  let usedMinutes = 0;
+  let usedMinutes = busyIntervals.reduce((total, interval) => total + interval.endMin - interval.startMin, 0);
   const breakMinutes = 10;
 
   const hasConflict = (s: number, e: number) =>

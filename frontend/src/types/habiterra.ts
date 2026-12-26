@@ -76,10 +76,12 @@ export interface TaskItem {
   isCalendarCommitment?: boolean;
   dependsOnTaskId?: string | null;
   parentTaskId?: string;
+  projectOrder?: number;
   postponedCount?: number;
-  scheduledStart?: string;
-  scheduledEnd?: string;
+  scheduledStart?: string | null;
+  scheduledEnd?: string | null;
   userPriorityOverride?: boolean;
+  isManuallyLocked?: boolean;
   priorityScore?: number;
   suggestedPriority?: TaskPriority;
   effectivePriority?: TaskPriority;
@@ -93,9 +95,12 @@ export interface TaskItem {
 
 export interface SubtaskSuggestion {
   title: string;
+  description?: string;
   category: TaskCategory;
   estimatedMinutes: number;
   priority: TaskPriority;
+  sequence?: number;
+  dependsOnIndex?: number | null;
 }
 
 export interface ProposedScheduleBlock {
@@ -284,6 +289,7 @@ export interface WorldData {
   lastActiveDate: string;
   missedDaysCount: number;
   recoveryModeActive: boolean;
+  knowledgeGarden?: { points: number; reviewsCompleted: number; quizzesCompleted: number; level: number };
   blockedTiles: Array<{ x: number; y: number; terrain: 'water' | 'cliff' | 'pond' }>;
   cityMetrics: CityMetrics;
 }

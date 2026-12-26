@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -27,11 +27,19 @@ const PRESETS = [15, 25, 30, 50];
 
 function FocusPageContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const initialTaskParam = searchParams.get('taskId') || '';
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
 
-  const [mode, setMode] = useState<'timer' | 'learning'>('timer');
+  const mode = searchParams.get('mode') === 'learning' ? 'learning' : 'timer';
+  const setMode = (nextMode: 'timer' | 'learning') => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextMode === 'learning') params.set('mode', 'learning');
+    else params.delete('mode');
+    const query = params.toString();
+    router.replace(query ? `/focus?${query}` : '/focus', { scroll: false });
+  };
   const [plannedMinutes, setPlannedMinutes] = useState(15);
   const [customMinutes, setCustomMinutes] = useState(20);
   const [selectedTaskId, setSelectedTaskId] = useState(initialTaskParam);

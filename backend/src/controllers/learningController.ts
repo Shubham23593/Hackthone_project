@@ -7,6 +7,7 @@ import {
   recordQuizAttempt,
   reviewFlashcardSm2,
 } from '../services/learningService';
+import { recordLearningGardenActivity } from '../services/islandProductivityService';
 
 export async function getLearningTopics(req: AuthRequest, res: Response, next: NextFunction) {
   try {
@@ -53,7 +54,8 @@ export async function postFlashcardReview(req: AuthRequest, res: Response, next:
       cardId: String(req.params.cardId),
       quality: req.body.quality,
     });
-    res.json({ success: true, ...result });
+    const knowledgeGarden = await recordLearningGardenActivity({ userId: req.userId!, kind: 'review' });
+    res.json({ success: true, ...result, knowledgeGarden });
   } catch (err) {
     next(err);
   }
@@ -68,7 +70,12 @@ export async function postQuizAttempt(req: AuthRequest, res: Response, next: Nex
       totalQuestions: req.body.totalQuestions,
       correctCount: req.body.correctCount,
     });
-    res.status(201).json({ success: true, topic });
+    const knowledgeGarden = await recordLearningGardenActivity({
+      userId: req.userId!,
+      kind: 'quiz',
+      correct: req.body.totalQuestions > 0 && req.body.correctCount / req.body.totalQuestions >= 0.6,
+    });
+    res.status(201).json({ success: true, topic, knowledgeGarden });
   } catch (err) {
     next(err);
   }

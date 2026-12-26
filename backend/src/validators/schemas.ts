@@ -100,10 +100,11 @@ export const createTaskSchema = z.object({
   isProjectMilestone: z.boolean().optional().default(false),
   isInbox: z.boolean().optional().default(false),
   isCalendarCommitment: z.boolean().optional().default(false),
-  scheduledStart: z.string().optional(),
-  scheduledEnd: z.string().optional(),
+  scheduledStart: z.string().nullable().optional(),
+  scheduledEnd: z.string().nullable().optional(),
   dependsOnTaskId: z.string().optional().nullable(),
   userPriorityOverride: z.boolean().optional().default(false),
+  isManuallyLocked: z.boolean().optional().default(false),
   actualMinutes: z.number().int().min(1).max(600).optional(),
 });
 
@@ -118,6 +119,7 @@ export const approveSubtasksSchema = z.object({
     .array(
       z.object({
         title: z.string().trim().min(2).max(160),
+        description: z.string().trim().max(400).optional(),
         category: z.enum([
           'Academics',
           'DSA',
@@ -134,10 +136,25 @@ export const approveSubtasksSchema = z.object({
         ]),
         estimatedMinutes: z.number().int().min(5).max(240),
         priority: z.enum(['low', 'medium', 'high']).default('medium'),
+        sequence: z.number().int().min(1).max(8).optional(),
+        dependsOnIndex: z.number().int().min(0).max(7).nullable().optional(),
       })
     )
     .min(1)
-    .max(8),
+    .max(8)
+    .superRefine((subtasks, ctx) => {
+      const titles = new Set<string>();
+      subtasks.forEach((subtask, index) => {
+        const normalizedTitle = subtask.title.trim().toLowerCase();
+        if (titles.has(normalizedTitle)) {
+          ctx.addIssue({ code: 'custom', path: [index, 'title'], message: 'Subtask titles must be unique.' });
+        }
+        titles.add(normalizedTitle);
+        if (subtask.dependsOnIndex !== undefined && subtask.dependsOnIndex !== null && subtask.dependsOnIndex >= index) {
+          ctx.addIssue({ code: 'custom', path: [index, 'dependsOnIndex'], message: 'Dependencies must reference an earlier subtask.' });
+        }
+      });
+    }),
 });
 
 export const applyScheduleSchema = z.object({
@@ -145,8 +162,8 @@ export const applyScheduleSchema = z.object({
     .array(
       z.object({
         taskId: z.string().min(1),
-        scheduledStart: z.string().min(1),
-        scheduledEnd: z.string().min(1),
+        scheduledStart: z.string().datetime({ offset: true }),
+        scheduledEnd: z.string().datetime({ offset: true }),
       })
     )
     .min(1)

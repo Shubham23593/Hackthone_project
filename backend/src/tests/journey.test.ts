@@ -245,8 +245,14 @@ async function runTests() {
         taskType: 'consistency',
         requiredDailyFocusMinutes: 15,
         requiredDailySessions: 1,
+        dueDate: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
       }),
     });
+    const earlyDailyCompleteRes = await api(`/api/tasks/${dailyTaskRes.data.task._id}/complete`, {
+      method: 'POST',
+    });
+    assert.equal(earlyDailyCompleteRes.status, 400, 'Daily task cannot complete before a qualifying focus session');
+    assert.equal(earlyDailyCompleteRes.data.code, 'DAILY_REQUIREMENT_NOT_MET');
     const dailyFocusRes = await api('/api/focus/start', {
       method: 'POST',
       body: JSON.stringify({
@@ -264,6 +270,15 @@ async function runTests() {
       method: 'POST',
     });
     assert.equal(completeDailyRes.data.coinsAwarded, 10, 'Qualifying consistency focus awards 10 coins');
+    assert.match(completeDailyRes.data.message, /after 12:00 AM tomorrow/i);
+    const tomorrowDailyTaskRes = await api('/api/tasks?view=today');
+    assert.ok(
+      tomorrowDailyTaskRes.data.tasks.some(
+        (task: { _id: string; completedToday?: boolean }) =>
+          task._id === dailyTaskRes.data.task._id && task.completedToday
+      ),
+      'Daily consistency task remains available in today view after its stored due date passes'
+    );
     assert.equal((await api('/api/wallet')).data.wallet.balance, walletBefore + 12);
 
     // 14. Insufficient balance handling (Hospital costs 1000 coins)
@@ -400,11 +415,14 @@ async function runTests() {
     assert.equal(placeInExpandedCol.status, 201, 'Placing in newly expanded column must succeed');
 
     // 18. Consistency & 19. Recovery mission completion
+    const initialWorld = await api('/api/world');
     const simMissRes = await api('/api/consistency/simulate-miss', {
       method: 'POST',
       body: JSON.stringify({ days: 3 }),
     });
-    assert.equal(simMissRes.data.world.islandHealth, 'slowed');
+    assert.equal(simMissRes.data.world.energy, initialWorld.data.world.energy, 'Missed days preserve island energy');
+    assert.equal(simMissRes.data.world.consistencyScore, initialWorld.data.world.consistencyScore, 'Missed days preserve consistency score');
+    assert.equal(simMissRes.data.world.streakDays, initialWorld.data.world.streakDays, 'Missed days preserve earned streak progress');
     const missionId = simMissRes.data.recoveryMissions[0]._id;
     const recRes = await api('/api/recovery/complete', {
       method: 'POST',

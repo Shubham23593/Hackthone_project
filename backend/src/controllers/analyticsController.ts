@@ -8,6 +8,7 @@ import { WalletTransaction } from '../models/WalletTransaction';
 import { WorldObject } from '../models/WorldObject';
 import { getConsistencyOverview } from '../services/consistencyService';
 import { generateProductivityIntelligence } from '../services/productivityIntelligenceService';
+import { getDailyMissions } from '../services/islandProductivityService';
 import { ensureWallet } from '../services/rewardService';
 import { getFullWorldState } from '../services/worldService';
 import { endOfDay, getDayKey, startOfDay } from '../utils/appHelpers';
@@ -253,6 +254,14 @@ export async function getProductivityIntelligence(
   try {
     const intelligence = await generateProductivityIntelligence(req.userId!);
     res.json({ success: true, ...intelligence });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getDailyMissionsOverview(req: AuthRequest, res: Response, next: NextFunction) {
+  try {
+    res.json({ success: true, ...(await getDailyMissions(req.userId!)) });
   } catch (err) {
     next(err);
   }

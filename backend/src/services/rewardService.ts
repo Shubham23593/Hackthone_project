@@ -253,13 +253,15 @@ export async function awardNormalTaskReward(params: {
   userId: string | Types.ObjectId;
   taskId: string | Types.ObjectId;
   taskTitle: string;
+  amount?: number;
+  isSubtask?: boolean;
 }) {
-  const { userId, taskId, taskTitle } = params;
+  const { userId, taskId, taskTitle, amount, isSubtask = false } = params;
   return creditCoins({
     userId,
-    amount: REWARD_CONFIG.NORMAL_TASK_COINS,
-    category: 'Normal Task',
-    description: `Completed normal task: ${taskTitle}`,
+    amount: amount ?? (isSubtask ? 1 : REWARD_CONFIG.NORMAL_TASK_COINS),
+    category: isSubtask ? 'Project Subtask' : 'Normal Task',
+    description: `Completed ${isSubtask ? 'project subtask' : 'normal task'}: ${taskTitle}`,
     referenceType: 'Task',
     referenceId: taskId.toString(),
     taskId,

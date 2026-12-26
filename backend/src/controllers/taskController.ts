@@ -1,7 +1,8 @@
 import { NextFunction, Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
+import { ConsistencyLog } from '../models/ConsistencyLog';
 import { FocusSession } from '../models/FocusSession';
-import { Task } from '../models/Task';
+import { Task, TaskCategory, TaskPriority } from '../models/Task';
 import { recordPositiveActivity } from '../services/consistencyService';
 import { generateProductivityIntelligence } from '../services/productivityIntelligenceService';
 import {
@@ -17,6 +18,36 @@ import {
 } from '../services/taskIntelligenceService';
 import { AppError, endOfDay, getDayKey, startOfDay } from '../utils/appHelpers';
 
+async function validateScheduleBlock(
+  userId: string,
+  startValue?: string | Date | null,
+  endValue?: string | Date | null,
+  excludeTaskId?: string
+) {
+  if (!startValue && !endValue) return;
+  if (!startValue || !endValue) {
+    throw new AppError('Add both a start and end time for a scheduled block.', 400, 'INCOMPLETE_SCHEDULE_BLOCK');
+  }
+  const start = new Date(startValue);
+  const end = new Date(endValue);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start >= end || start.toDateString() !== end.toDateString()) {
+    throw new AppError('Choose a valid start and end time on the same day.', 400, 'INVALID_SCHEDULE_BLOCK');
+  }
+  const filter: Record<string, unknown> = {
+    userId,
+    status: 'pending',
+    scheduledStart: { $lt: end },
+    scheduledEnd: { $gt: start },
+  };
+  if (excludeTaskId) filter._id = { $ne: excludeTaskId };
+  const conflict = await Task.findOne(filter).select('title');
+  if (conflict) {
+    throw new AppError(`This time overlaps "${conflict.title}". Choose another time.`, 409, 'SCHEDULE_CONFLICT');
+  }
+}
+
+const breakdownRequests = new Map<string, ReturnType<typeof decomposeTaskWithAI>>();
+
 export async function listTasks(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const userId = req.userId!;
@@ -29,7 +60,10 @@ export async function listTasks(req: AuthRequest, res: Response, next: NextFunct
     if (status && status !== 'All') filter.status = status;
 
     if (view === 'today') {
-      filter.dueDate = { $gte: startOfDay(), $lte: endOfDay() };
+      filter.$or = [
+        { dueDate: { $gte: startOfDay(), $lte: endOfDay() } },
+        { taskType: 'consistency' },
+      ];
     } else if (view === 'upcoming') {
       filter.dueDate = { $gt: endOfDay() };
       filter.status = 'pending';
@@ -41,9 +75,13 @@ export async function listTasks(req: AuthRequest, res: Response, next: NextFunct
     }
 
     if (typeof search === 'string' && search.trim()) {
-      filter.$or = [
-        { title: { $regex: search.trim(), $options: 'i' } },
-        { description: { $regex: search.trim(), $options: 'i' } },
+      filter.$and = [
+        {
+          $or: [
+            { title: { $regex: search.trim(), $options: 'i' } },
+            { description: { $regex: search.trim(), $options: 'i' } },
+          ],
+        },
       ];
     }
 
@@ -82,6 +120,7 @@ export async function listTasks(req: AuthRequest, res: Response, next: NextFunct
 
       return {
         ...t.toObject(),
+        ...(isConsistency ? { dueDate: startOfDay() } : {}),
         taskType: t.taskType || 'normal',
         requiredDailyFocusMinutes: t.requiredDailyFocusMinutes || 15,
         requiredDailySessions: t.requiredDailySessions || 1,
@@ -129,6 +168,8 @@ export async function createTask(req: AuthRequest, res: Response, next: NextFunc
         ? 'daily'
         : req.body.recurrencePattern
       : 'none';
+
+    await validateScheduleBlock(userId, req.body.scheduledStart, req.body.scheduledEnd);
 
     const task = await Task.create({
       userId,
@@ -181,6 +222,7 @@ export async function updateTask(req: AuthRequest, res: Response, next: NextFunc
       'isInbox',
       'isCalendarCommitment',
       'userPriorityOverride',
+      'isManuallyLocked',
       'actualMinutes',
     ] as const;
 
@@ -205,6 +247,17 @@ export async function updateTask(req: AuthRequest, res: Response, next: NextFunc
     if (req.body.scheduledEnd !== undefined) {
       task.scheduledEnd = req.body.scheduledEnd ? new Date(req.body.scheduledEnd) : undefined;
       task.endReminderSentAt = undefined;
+    }
+    if (req.body.scheduledStart !== undefined || req.body.scheduledEnd !== undefined) {
+      await validateScheduleBlock(
+        userId,
+        task.scheduledStart,
+        task.scheduledEnd,
+        task._id.toString()
+      );
+    }
+    if (req.body.isManuallyLocked === true && (!task.scheduledStart || !task.scheduledEnd)) {
+      throw new AppError('Schedule a time block before locking it.', 400, 'SCHEDULE_REQUIRED_TO_LOCK');
     }
 
     await task.save();
@@ -345,6 +398,7 @@ export async function completeTask(req: AuthRequest, res: Response, next: NextFu
         userId,
         taskId: task._id,
         taskTitle: task.title,
+        isSubtask: Boolean(task.parentTaskId),
       });
       coinsAwarded = rewardRes.awarded;
       walletBalance = rewardRes.wallet.balance;
@@ -394,6 +448,38 @@ export async function completeTask(req: AuthRequest, res: Response, next: NextFu
       coinsAwarded: 0,
     });
 
+    if (task.parentTaskId) {
+      const siblingCount = await Task.countDocuments({ userId, parentTaskId: task.parentTaskId });
+      const completedSiblingCount = await Task.countDocuments({ userId, parentTaskId: task.parentTaskId, status: 'completed' });
+      if (siblingCount > 0 && siblingCount === completedSiblingCount) {
+        const parent = await Task.findOne({ _id: task.parentTaskId, userId }).select('title');
+        if (parent) {
+          await unlockAchievement({
+            userId,
+            key: `project_steps_complete_${task.parentTaskId.toString()}`,
+            title: 'Project Built Step by Step',
+            description: `Completed every approved subtask for "${parent.title}".`,
+            badgeColor: 'forest',
+            coinsAwarded: 0,
+          });
+        }
+      }
+    }
+    if (task.scheduledStart) {
+      const scheduledCompletions = await Task.find({ userId, scheduledStart: { $exists: true }, status: 'completed', completedAt: { $exists: true } }).select('completedAt').lean();
+      const uniqueDays = new Set(scheduledCompletions.map((entry) => entry.completedAt?.toISOString().slice(0, 10)).filter(Boolean));
+      if (scheduledCompletions.length >= 5 && uniqueDays.size >= 3) {
+        await unlockAchievement({
+          userId,
+          key: 'plan_keeper',
+          title: 'Plan Keeper',
+          description: 'Completed scheduled tasks across multiple days.',
+          badgeColor: 'sage',
+          coinsAwarded: 15,
+        });
+      }
+    }
+
     res.json({
       success: true,
       alreadyCompleted: false,
@@ -437,13 +523,29 @@ export async function decomposeTask(req: AuthRequest, res: Response, next: NextF
   try {
     const task = await Task.findOne({ _id: req.params.id, userId: req.userId! });
     if (!task) throw new AppError('Task not found', 404, 'TASK_NOT_FOUND');
-
-    const proposal = await decomposeTaskWithAI({
-      title: task.title,
-      description: task.description,
-      category: task.category,
-      estimatedMinutes: task.estimatedMinutes,
-    });
+    const dependency = task.dependsOnTaskId
+      ? await Task.findOne({ _id: task.dependsOnTaskId, userId: req.userId! }).select('title')
+      : null;
+    const requestKey = `${req.userId}:${task._id}:${task.updatedAt.getTime()}`;
+    let proposalRequest = breakdownRequests.get(requestKey);
+    if (!proposalRequest) {
+      proposalRequest = decomposeTaskWithAI({
+        title: task.title,
+        description: task.description,
+        category: task.category,
+        priority: task.priority,
+        dueDate: task.dueDate,
+        dependencyTitle: dependency?.title,
+        estimatedMinutes: task.estimatedMinutes,
+      });
+      breakdownRequests.set(requestKey, proposalRequest);
+    }
+    let proposal;
+    try {
+      proposal = await proposalRequest;
+    } finally {
+      breakdownRequests.delete(requestKey);
+    }
 
     res.json({
       success: true,
@@ -462,25 +564,42 @@ export async function approveSubtasks(req: AuthRequest, res: Response, next: Nex
     const parent = await Task.findOne({ _id: req.params.id, userId });
     if (!parent) throw new AppError('Parent task not found', 404, 'TASK_NOT_FOUND');
 
-    const created = await Task.insertMany(
-      req.body.subtasks.map(
-        (s: {
-          title: string;
-          category: string;
-          estimatedMinutes: number;
-          priority: string;
-        }) => ({
-          userId,
-          title: s.title,
-          description: `Subtask of: ${parent.title}`,
-          category: s.category,
-          priority: s.priority,
-          dueDate: parent.dueDate,
-          estimatedMinutes: s.estimatedMinutes,
-          parentTaskId: parent._id,
-        })
-      )
-    );
+    const existingChildren = await Task.find({ userId, parentTaskId: parent._id }).select('title');
+    const existingTitles = new Set(existingChildren.map((task) => task.title.trim().toLowerCase()));
+    const suggestions = req.body.subtasks as Array<{
+      title: string;
+      description?: string;
+      category: TaskCategory;
+      estimatedMinutes: number;
+      priority: TaskPriority;
+      dependsOnIndex?: number | null;
+    }>;
+    if (suggestions.some((suggestion) => existingTitles.has(suggestion.title.trim().toLowerCase()))) {
+      throw new AppError('One or more of these subtasks already exist under this task. Remove duplicates and try again.', 409, 'DUPLICATE_SUBTASK');
+    }
+
+    const created: Array<InstanceType<typeof Task>> = [];
+    for (let index = 0; index < suggestions.length; index += 1) {
+      const suggestion = suggestions[index];
+      if (suggestion.dependsOnIndex !== undefined && suggestion.dependsOnIndex !== null && suggestion.dependsOnIndex >= index) {
+        throw new AppError('Subtask dependencies must point to an earlier step.', 400, 'INVALID_SUBTASK_DEPENDENCY');
+      }
+      const predecessor: InstanceType<typeof Task> | undefined = suggestion.dependsOnIndex === undefined || suggestion.dependsOnIndex === null
+        ? undefined
+        : created[suggestion.dependsOnIndex];
+      created.push(await Task.create({
+        userId,
+        title: suggestion.title,
+        description: suggestion.description?.trim() || `Subtask of: ${parent.title}`,
+        category: suggestion.category,
+        priority: suggestion.priority,
+        dueDate: parent.dueDate,
+        estimatedMinutes: suggestion.estimatedMinutes,
+        parentTaskId: parent._id,
+        projectOrder: index + 1,
+        dependsOnTaskId: predecessor?._id || (index === 0 ? parent.dependsOnTaskId : undefined),
+      }));
+    }
 
     res.status(201).json({
       success: true,
@@ -496,15 +615,18 @@ export async function proposeSchedule(req: AuthRequest, res: Response, next: Nex
   try {
     const userId = req.userId!;
     const targetDate = req.body?.targetDate ? new Date(req.body.targetDate) : new Date();
-    const [tasks, intel] = await Promise.all([
+    if (Number.isNaN(targetDate.getTime())) throw new AppError('Choose a valid schedule date.', 400, 'INVALID_SCHEDULE_DATE');
+    const [tasks, intel, checkIn] = await Promise.all([
       Task.find({ userId }),
       generateProductivityIntelligence(userId),
+      ConsistencyLog.findOne({ userId }).sort({ dateKey: -1 }).select('energyLevel'),
     ]);
 
     const proposal = proposeSmartSchedule({
       tasks,
       user: req.user!,
       historicalDurationFactor: intel.metrics.durationCalibrationSlope || 1,
+      energyLevel: checkIn?.energyLevel ?? 3,
       targetDate,
     });
 
@@ -520,14 +642,72 @@ export async function applySchedule(req: AuthRequest, res: Response, next: NextF
     const blocks: Array<{ taskId: string; scheduledStart: string; scheduledEnd: string }> =
       req.body.blocks;
 
+    const intervals = blocks.map((block) => ({
+      ...block,
+      start: new Date(block.scheduledStart),
+      end: new Date(block.scheduledEnd),
+    }));
+    if (intervals.some(({ start, end }) => Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start >= end || start.toDateString() !== end.toDateString())) {
+      throw new AppError('Each scheduled block needs a valid start and end on the same day.', 400, 'INVALID_SCHEDULE_BLOCK');
+    }
+    if (intervals.some(({ start }) => start.toDateString() !== intervals[0].start.toDateString())) {
+      throw new AppError('Generate one day of schedule at a time.', 400, 'MIXED_SCHEDULE_DATES');
+    }
+    if (new Set(intervals.map((block) => block.taskId)).size !== intervals.length) {
+      throw new AppError('A task can only have one proposed block per schedule.', 400, 'DUPLICATE_SCHEDULE_TASK');
+    }
+    const chronological = [...intervals].sort((a, b) => a.start.getTime() - b.start.getTime());
+    for (let index = 1; index < chronological.length; index += 1) {
+      if (chronological[index].start < chronological[index - 1].end) {
+        throw new AppError('Proposed schedule blocks overlap. Review the schedule and try again.', 409, 'SCHEDULE_CONFLICT');
+      }
+    }
+
+    const taskIds = intervals.map((block) => block.taskId);
+    const [eligibleTasks, fixedBlocks] = await Promise.all([
+      Task.find({ _id: { $in: taskIds }, userId, status: 'pending' }).select('_id isManuallyLocked'),
+      Task.find({
+        userId,
+        status: 'pending',
+        $or: [{ isManuallyLocked: true }, { isCalendarCommitment: true }],
+        scheduledStart: { $lt: chronological[chronological.length - 1].end },
+        scheduledEnd: { $gt: chronological[0].start },
+      }).select('title scheduledStart scheduledEnd'),
+    ]);
+    if (eligibleTasks.length !== intervals.length) {
+      throw new AppError('One or more tasks changed while you were reviewing this schedule. Generate a fresh proposal.', 409, 'SCHEDULE_STALE');
+    }
+    if (eligibleTasks.some((task) => task.isManuallyLocked)) {
+      throw new AppError('Manually locked blocks cannot be changed by a generated schedule.', 409, 'SCHEDULE_BLOCK_LOCKED');
+    }
+    const hasFixedConflict = intervals.some((block) => fixedBlocks.some((fixed) =>
+      block.start.getTime() < fixed.scheduledEnd!.getTime() && block.end.getTime() > fixed.scheduledStart!.getTime()
+    ));
+    if (hasFixedConflict) {
+      throw new AppError('A proposed block conflicts with a locked block or calendar commitment.', 409, 'SCHEDULE_CONFLICT');
+    }
+
+    const scheduleDayStart = startOfDay(intervals[0].start);
+    const scheduleDayEnd = endOfDay(intervals[0].start);
+    await Task.updateMany(
+      {
+        userId,
+        status: 'pending',
+        isManuallyLocked: { $ne: true },
+        isCalendarCommitment: { $ne: true },
+        scheduledStart: { $gte: scheduleDayStart, $lte: scheduleDayEnd },
+      },
+      { $unset: { scheduledStart: 1, scheduledEnd: 1, startReminderSentAt: 1, endReminderSentAt: 1 } }
+    );
+
     const updated = [];
-    for (const block of blocks) {
+    for (const block of intervals) {
       const task = await Task.findOneAndUpdate(
-        { _id: block.taskId, userId, status: 'pending' },
+        { _id: block.taskId, userId, status: 'pending', isManuallyLocked: { $ne: true } },
         {
           $set: {
-            scheduledStart: new Date(block.scheduledStart),
-            scheduledEnd: new Date(block.scheduledEnd),
+            scheduledStart: block.start,
+            scheduledEnd: block.end,
           },
           $unset: { startReminderSentAt: 1, endReminderSentAt: 1 },
         },

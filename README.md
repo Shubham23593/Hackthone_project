@@ -21,6 +21,11 @@ HABITERRA provides one account-based workspace for planning and tracking study a
 - Learning topics, flashcards, review scheduling, and quiz attempts.
 - Consistency check-ins and recovery missions.
 - Analytics for focus, task completion, workload, and productivity patterns.
+- Day, week, and month task planning with schedule proposals, conflict checks, manual block locking, and availability-aware planning.
+- Transparent workload guidance based on due work, time availability, priorities, postponements, recent activity, and check-ins.
+- Reviewable AI task breakdowns with editable, ordered subtasks and dependency links.
+- Study pattern summaries for focus, task estimates, postponements, weekly activity, flashcard reviews, and quizzes.
+- Home daily missions and a Knowledge Garden that grows from actual flashcard reviews and quiz attempts.
 - An accountability mentor and recommendations grounded in student activity.
 - An in-app wallet, achievements, marketplace, inventory, and persistent world builder.
 - Google Calendar two-way sync and `.ics` import/export for individual calendars.
@@ -29,6 +34,10 @@ HABITERRA provides one account-based workspace for planning and tracking study a
 ## Decision Logic and AI
 
 The application uses server-side rules and analytics to calculate task priorities, focus and workload summaries, study recommendations, learning review timing, rewards, and city placement validity. Analytics include explainable rules and trend calculations based on stored student activity.
+
+Scheduling proposals account for task urgency, estimates, dependencies, existing commitments, and the student's check-in energy. Students review proposed schedule changes, and manually locked blocks are protected. The workload score is a planning aid, not a medical assessment. Missed days and rest do not reduce island energy, consistency score, coins, inventory, or earned streak progress. Daily mission rewards are calculated on the server and use unique wallet transaction keys; project subtasks receive smaller coin rewards than standalone tasks.
+
+Knowledge Garden growth is stored on the existing world record. Flashcard reviews add one point; quizzes add three points when at least 60% correct and one point otherwise. Garden points only increase. Achievement thresholds are awarded once per account. Daily mission rewards are awarded once per user, local date, and mission key.
 
 Gemini is used for selected features such as mentor responses, task breakdown, and narrative explanations of calculated metrics. These requests use `GEMINI_API_KEY` on the backend. Where a feature has a deterministic fallback, the application can return fallback results when the key is absent or the AI service is unavailable. AI responses do not directly change the wallet or world state; state-changing actions are handled through application APIs.
 

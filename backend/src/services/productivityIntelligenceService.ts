@@ -6,7 +6,7 @@ import { FocusSession } from '../models/FocusSession';
 import { LearningTopic } from '../models/LearningTopic';
 import { Task } from '../models/Task';
 import { User } from '../models/User';
-import { getDayKey } from '../utils/appHelpers';
+import { endOfDay, getDayKey, startOfDay } from '../utils/appHelpers';
 import { analyzeRetention } from './learningService';
 
 export interface IntelligenceInsight {
@@ -154,6 +154,209 @@ export function dbscanAnomalies(
     .filter((idx) => idx !== -1);
 
   return { anomalyIndices };
+}
+
+type WorkloadBand = 'Light' | 'Balanced' | 'Heavy' | 'Very high';
+
+function buildWorkloadSummary(
+  tasks: Array<{ status: string; isInbox?: boolean; isCalendarCommitment?: boolean; dueDate: Date; estimatedMinutes: number; priority: string; postponedCount?: number }>,
+  sessions: Array<{ status: string; completedAt?: Date; actualDuration?: number; actualMinutes?: number }>,
+  logs: Array<{ dateKey: string; focusMinutes: number; tasksCompleted: number; energyLevel?: number; stressLevel?: number; sleepHours?: number; workloadLevel?: number }>,
+  user: { availability?: { dailyHours?: number } } | null
+) {
+  const now = new Date();
+  const today = startOfDay(now);
+  const weekEndDate = new Date(today);
+  weekEndDate.setDate(weekEndDate.getDate() + 6);
+  const weekEnd = endOfDay(weekEndDate);
+  const recentPending = tasks.filter((task) =>
+    task.status === 'pending' && !task.isInbox && !task.isCalendarCommitment && new Date(task.dueDate) <= weekEnd
+  );
+  const plannedMinutes = recentPending.reduce((sum, task) => sum + (task.estimatedMinutes || 0), 0);
+  const availableMinutes = Math.round((user?.availability?.dailyHours || 3) * 7 * 60);
+  const deadlines = recentPending.filter((task) => new Date(task.dueDate) >= today);
+  const dueSoonCount = deadlines.filter((task) => new Date(task.dueDate).getTime() <= now.getTime() + 48 * 60 * 60 * 1000).length;
+  const overdueCount = recentPending.filter((task) => new Date(task.dueDate) < today).length;
+  const highPriorityCount = recentPending.filter((task) => task.priority === 'high').length;
+  const postponedCount = recentPending.reduce((sum, task) => sum + (task.postponedCount || 0), 0);
+  const weekStart = new Date(today);
+  weekStart.setDate(weekStart.getDate() - 6);
+  const recentFocusMinutes = sessions
+    .filter((session) => session.status === 'completed' && session.completedAt && session.completedAt >= weekStart)
+    .reduce((sum, session) => sum + (session.actualDuration || session.actualMinutes || 0), 0);
+
+  const orderedLogs = [...logs].sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+  let consecutiveIntensiveDays = 0;
+  for (let index = orderedLogs.length - 1; index >= 0; index -= 1) {
+    const log = orderedLogs[index];
+    const isIntensive = (log.focusMinutes || 0) >= 120 || (log.tasksCompleted || 0) >= 3;
+    if (!isIntensive) break;
+    if (index < orderedLogs.length - 1) {
+      const current = new Date(`${log.dateKey}T12:00:00`);
+      const previous = new Date(`${orderedLogs[index + 1].dateKey}T12:00:00`);
+      if (Math.round((previous.getTime() - current.getTime()) / 86_400_000) !== 1) break;
+    }
+    consecutiveIntensiveDays += 1;
+  }
+
+  const latestCheckIn = [...logs].reverse().find((log) => log.energyLevel !== undefined || log.stressLevel !== undefined || log.sleepHours !== undefined);
+  const capacityScore = Math.min(50, Math.round((plannedMinutes / Math.max(1, availableMinutes)) * 50));
+  const deadlineScore = Math.min(20, dueSoonCount * 5 + Math.max(0, deadlines.length - dueSoonCount) * 2);
+  const priorityScore = Math.min(12, highPriorityCount * 4);
+  const postponedScore = Math.min(8, postponedCount * 2);
+  const intensiveScore = Math.min(10, Math.max(0, consecutiveIntensiveDays - 1) * 4);
+  const checkInScore = Math.min(18,
+    (latestCheckIn?.energyLevel !== undefined && latestCheckIn.energyLevel <= 2 ? 5 : 0) +
+    (latestCheckIn?.stressLevel !== undefined && latestCheckIn.stressLevel >= 4 ? 4 : 0) +
+    (latestCheckIn?.sleepHours !== undefined && latestCheckIn.sleepHours < 6 ? 5 : 0) +
+    (latestCheckIn?.workloadLevel !== undefined && latestCheckIn.workloadLevel >= 4 ? 4 : 0)
+  );
+  const score = Math.max(0, Math.min(100, capacityScore + deadlineScore + priorityScore + postponedScore + intensiveScore + checkInScore));
+  const band: WorkloadBand = score <= 35 ? 'Light' : score <= 65 ? 'Balanced' : score <= 80 ? 'Heavy' : 'Very high';
+  const reasons: string[] = [];
+  if (plannedMinutes > 0) reasons.push(`${(plannedMinutes / 60).toFixed(1)}h of pending work against ${(availableMinutes / 60).toFixed(1)}h of weekly availability.`);
+  if (deadlines.length > 0) reasons.push(`${deadlines.length} deadline${deadlines.length === 1 ? '' : 's'} in the next 7 days${dueSoonCount ? `, including ${dueSoonCount} within 48 hours` : ''}.`);
+  if (highPriorityCount > 0) reasons.push(`${highPriorityCount} high-priority task${highPriorityCount === 1 ? '' : 's'} are in the queue.`);
+  if (postponedCount > 0) reasons.push(`${postponedCount} postponement${postponedCount === 1 ? '' : 's'} are included in the active work.`);
+  if (consecutiveIntensiveDays > 1) reasons.push(`${consecutiveIntensiveDays} intensive study days in a row.`);
+  if (latestCheckIn?.energyLevel !== undefined && latestCheckIn.energyLevel <= 2) reasons.push('Your latest check-in reports low energy.');
+  if (latestCheckIn?.stressLevel !== undefined && latestCheckIn.stressLevel >= 4) reasons.push('Your latest check-in reports elevated stress.');
+  if (reasons.length === 0) reasons.push('There is little scheduled work and no recent check-in pressure.');
+
+  const recommendations = latestCheckIn?.energyLevel !== undefined && latestCheckIn.energyLevel <= 2
+    ? ['Choose one lighter 15–25 minute task and leave room for rest.', 'Move flexible work across the week instead of stacking it tomorrow.']
+    : score >= 81
+    ? ['Protect a recovery break and move flexible tasks beyond the next day.', 'Keep the nearest deadline first and spread remaining work across open days.']
+    : score >= 66 || overdueCount > 0
+    ? ['Start with the nearest deadline, then defer lower-priority flexible work.', 'Use Smart Schedule to spread unfinished work across available days.']
+    : ['Keep your planned pace and leave a little open time for breaks.', 'Use a short focus block for your next important task.'];
+
+  const history = logs.slice(-7).map((log) => ({
+    dateKey: log.dateKey,
+    reportedLoad: log.workloadLevel ?? null,
+    focusMinutes: log.focusMinutes || 0,
+    tasksCompleted: log.tasksCompleted || 0,
+  }));
+
+  return {
+    score,
+    band,
+    plannedMinutes,
+    availableMinutes,
+    deadlineCount: deadlines.length,
+    dueSoonCount,
+    overdueCount,
+    highPriorityCount,
+    postponedCount,
+    consecutiveIntensiveDays,
+    recentFocusMinutes,
+    reasons,
+    recommendations,
+    history,
+  };
+}
+
+function buildStudyPatterns(
+  tasks: Array<{ status: string; category: string; estimatedMinutes: number; actualMinutes?: number; completedAt?: Date; scheduledStart?: Date; postponedCount?: number }>,
+  sessions: Array<{ status: string; category: string; startedAt?: Date; completedAt?: Date; actualDuration?: number; actualMinutes?: number }>,
+  logs: Array<{ dateKey: string; focusMinutes: number; tasksCompleted: number }>,
+  topics: Array<{ subject: string; flashcards: Array<{ lastReviewedAt?: Date }>; quizAttempts: Array<{ takenAt: Date }> }>,
+  timeSlots: Array<{ key: string; label: string; tasks: number; focusMin: number; score: number }>
+) {
+  const now = new Date();
+  const weekStart = startOfDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6));
+  const weekEnd = endOfDay(now);
+  const completedTasks = tasks.filter((task) => task.status === 'completed' && task.completedAt);
+  const measuredTasks = completedTasks.filter((task) => (task.actualMinutes || 0) > 0 && task.estimatedMinutes > 0);
+  const estimationSamples = measuredTasks.map((task) => ({
+    category: task.category,
+    differencePercent: ((task.actualMinutes! - task.estimatedMinutes) / task.estimatedMinutes) * 100,
+  }));
+  const categoryEstimates = new Map<string, number[]>();
+  for (const sample of estimationSamples) categoryEstimates.set(sample.category, [...(categoryEstimates.get(sample.category) || []), sample.differencePercent]);
+  const estimationByCategory = Array.from(categoryEstimates.entries()).map(([category, differences]) => ({
+    category,
+    sampleCount: differences.length,
+    averageDifferencePercent: Math.round(differences.reduce((sum, value) => sum + value, 0) / differences.length),
+  })).sort((a, b) => b.sampleCount - a.sampleCount);
+
+  const completedSessions = sessions.filter((session) => session.status === 'completed');
+  const sessionDurations = completedSessions.map((session) => session.actualDuration || session.actualMinutes || 0).filter((minutes) => minutes > 0).sort((a, b) => a - b);
+  const medianFocusMinutes = sessionDurations.length === 0
+    ? 0
+    : sessionDurations.length % 2 === 1
+    ? sessionDurations[Math.floor(sessionDurations.length / 2)]
+    : Math.round((sessionDurations[sessionDurations.length / 2 - 1] + sessionDurations[sessionDurations.length / 2]) / 2);
+  const focusCategoryMap = new Map<string, { completedSessions: number; focusMinutes: number }>();
+  for (const session of completedSessions) {
+    const value = focusCategoryMap.get(session.category) || { completedSessions: 0, focusMinutes: 0 };
+    value.completedSessions += 1;
+    value.focusMinutes += session.actualDuration || session.actualMinutes || 0;
+    focusCategoryMap.set(session.category, value);
+  }
+  const focusByCategory = Array.from(focusCategoryMap.entries()).map(([category, value]) => ({ category, ...value })).sort((a, b) => b.focusMinutes - a.focusMinutes);
+
+  const postponedByCategory = new Map<string, { tasks: number; postponements: number }>();
+  for (const task of tasks.filter((candidate) => (candidate.postponedCount || 0) > 0)) {
+    const value = postponedByCategory.get(task.category) || { tasks: 0, postponements: 0 };
+    value.tasks += 1;
+    value.postponements += task.postponedCount || 0;
+    postponedByCategory.set(task.category, value);
+  }
+  const postponementPatterns = Array.from(postponedByCategory.entries()).map(([category, value]) => ({ category, ...value })).sort((a, b) => b.postponements - a.postponements);
+
+  const recentSessions = completedSessions.filter((session) => {
+    const date = session.completedAt || session.startedAt;
+    return date && date >= weekStart && date <= weekEnd;
+  });
+  const recentCompletedTasks = completedTasks.filter((task) => task.completedAt! >= weekStart && task.completedAt! <= weekEnd);
+  const plannedTasks = tasks.filter((task) => task.scheduledStart && task.scheduledStart >= weekStart && task.scheduledStart <= weekEnd);
+  const completedScheduledTasks = plannedTasks.filter((task) => task.status === 'completed' && task.completedAt && task.completedAt >= weekStart);
+  const learningReviews = topics.reduce((total, topic) => total + topic.flashcards.filter((card) => card.lastReviewedAt && card.lastReviewedAt >= weekStart && card.lastReviewedAt <= weekEnd).length, 0);
+  const quizzesTaken = topics.reduce((total, topic) => total + topic.quizAttempts.filter((quiz) => quiz.takenAt >= weekStart && quiz.takenAt <= weekEnd).length, 0);
+  const activeStudyDays = logs.filter((log) => log.dateKey >= getDayKey(weekStart) && log.dateKey <= getDayKey(weekEnd) && ((log.focusMinutes || 0) > 0 || (log.tasksCompleted || 0) > 0)).length;
+
+  const totalTimeObservations = completedTasks.length + completedSessions.length;
+  const bestSlot = [...timeSlots].sort((a, b) => b.score - a.score)[0] || { label: 'No pattern yet', tasks: 0, focusMin: 0, score: 0 };
+
+  const averageEstimateDifference = estimationSamples.length
+    ? Math.round(estimationSamples.reduce((sum, sample) => sum + sample.differencePercent, 0) / estimationSamples.length)
+    : null;
+  const mostPostponedCategory = postponementPatterns[0] || null;
+  const recommendations: string[] = [];
+  if (totalTimeObservations >= 5 && bestSlot.score > 0) recommendations.push(`Your recorded activity is strongest in the ${bestSlot.label.toLowerCase()}; consider trying demanding work in that window.`);
+  else recommendations.push(`Keep logging completed tasks and focus sessions (${totalTimeObservations}/5 observations) to reveal a reliable time-of-day pattern.`);
+  if (estimationSamples.length >= 4 && averageEstimateDifference !== null && averageEstimateDifference > 15) recommendations.push(`Your last ${estimationSamples.length} timed tasks took about ${averageEstimateDifference}% longer than estimated; add a small buffer to similar tasks.`);
+  if (mostPostponedCategory) recommendations.push(`${mostPostponedCategory.category} has the most recorded postponements; try splitting one item into a smaller first step.`);
+  if (recommendations.length < 2) recommendations.push('Use a short focus block and a later recall review to keep progress steady.');
+
+  return {
+    productiveHours: {
+      sufficientData: totalTimeObservations >= 5,
+      observationCount: totalTimeObservations,
+      bestSlot: totalTimeObservations >= 5 && bestSlot.score > 0 ? { label: bestSlot.label, completedTasks: bestSlot.tasks, focusMinutes: bestSlot.focusMin } : null,
+    },
+    focus: {
+      averageMinutes: sessionDurations.length ? Math.round(sessionDurations.reduce((sum, minutes) => sum + minutes, 0) / sessionDurations.length) : 0,
+      medianMinutes: medianFocusMinutes,
+      completedSessions: completedSessions.length,
+      interruptedSessions: sessions.filter((session) => session.status === 'interrupted' || session.status === 'cancelled').length,
+      byCategory: focusByCategory,
+    },
+    estimationAccuracy: { sampleCount: estimationSamples.length, averageDifferencePercent: averageEstimateDifference, byCategory: estimationByCategory },
+    procrastination: { mostPostponedCategory, byCategory: postponementPatterns },
+    weekly: {
+      activeStudyDays,
+      focusMinutes: recentSessions.reduce((sum, session) => sum + (session.actualDuration || session.actualMinutes || 0), 0),
+      completedTasks: recentCompletedTasks.length,
+      learningReviews,
+      quizzesTaken,
+      scheduledTasks: plannedTasks.length,
+      completedScheduledTasks: completedScheduledTasks.length,
+      scheduledCompletionRate: plannedTasks.length ? Math.round((completedScheduledTasks.length / plannedTasks.length) * 100) : 0,
+    },
+    recommendations,
+  };
 }
 
 export async function generateProductivityIntelligence(userId: string | Types.ObjectId) {
@@ -448,6 +651,9 @@ export async function generateProductivityIntelligence(userId: string | Types.Ob
     }
   }
 
+  const workload = buildWorkloadSummary(tasks, sessions, logs, user);
+  const studyPatterns = buildStudyPatterns(tasks, sessions, logs, topics, slotRanking);
+
   return {
     metrics: {
       completionRate,
@@ -463,6 +669,8 @@ export async function generateProductivityIntelligence(userId: string | Types.Ob
       dueFlashcardsCount: retention.dueCardsCount,
       durationCalibrationSlope: regEnough ? durationRegression.slope : 1,
     },
+    workload,
+    studyPatterns,
     timeSlots: slotRanking,
     trends: logs.map((l, idx) => ({
       dateKey: l.dateKey,

@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
   Backpack,
+  BookOpen,
   Bell,
   Bot,
   CheckSquare,
@@ -30,17 +31,18 @@ import { CoinPill } from '@/components/ui/UiElements';
 import { economyApi } from '@/lib/api';
 
 const NAV_ITEMS = [
-  { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
-  { href: '/tasks', label: 'My Tasks', icon: CheckSquare },
-  { href: '/life', label: 'Life Planner', icon: CalendarDays },
-  { href: '/focus', label: 'Focus Sessions', icon: Timer },
-  { href: '/world', label: 'My World', icon: Globe2 },
-  { href: '/marketplace', label: 'Marketplace', icon: Store },
-  { href: '/inventory', label: 'Inventory', icon: Backpack },
-  { href: '/consistency', label: 'Consistency', icon: Flame },
-  { href: '/mentor', label: 'AI Mentor', icon: Bot },
-  { href: '/settings', label: 'Settings', icon: Settings },
+  { group: 'Home', href: '/dashboard', path: '/dashboard', label: 'Daily Briefing', icon: LayoutDashboard },
+  { group: 'Plan', href: '/tasks', path: '/tasks', label: 'Tasks & Calendar', icon: CheckSquare },
+  { group: 'Plan', href: '/life', path: '/life', label: 'Life Planner', icon: CalendarDays },
+  { group: 'Plan', href: '/focus', path: '/focus', label: 'Focus Timer', icon: Timer },
+  { group: 'Learn', href: '/focus?mode=learning', path: '/focus', label: 'Study & Flashcards', icon: BookOpen },
+  { group: 'Insights', href: '/dashboard#progress-analytics', path: '/consistency', label: 'Consistency & Analytics', icon: Flame },
+  { group: 'Insights', href: '/mentor', path: '/mentor', label: 'AI Mentor', icon: Bot },
+  { group: 'My Island', href: '/world', path: '/world', label: 'Island', icon: Globe2 },
+  { group: 'My Island', href: '/marketplace', path: '/marketplace', label: 'Marketplace', icon: Store },
+  { group: 'My Island', href: '/inventory', path: '/inventory', label: 'Inventory', icon: Backpack },
 ];
+const NAV_GROUPS = ['Home', 'Plan', 'Learn', 'Insights', 'My Island'];
 
 export default function AppShellLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -74,7 +76,8 @@ export default function AppShellLayout({ children }: { children: React.ReactNode
     );
   }
 
-  const activeNav = NAV_ITEMS.find((n) => pathname.startsWith(n.href)) || NAV_ITEMS[0];
+  const activeNav = NAV_ITEMS.find((item) => pathname === item.path || pathname.startsWith(`${item.path}/`)) ||
+    (pathname.startsWith('/settings') ? { label: 'Profile & Settings' } : NAV_ITEMS[0]);
   const todayLabel = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
     month: 'short',
@@ -112,24 +115,31 @@ export default function AppShellLayout({ children }: { children: React.ReactNode
           </div>
 
           <nav className="space-y-1">
-            {NAV_ITEMS.map((item) => {
-              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  title={collapsed ? item.label : undefined}
-                  className={`flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-semibold transition ${
-                    active
-                      ? 'bg-[#244B3C] text-[#FFFDF9] shadow-xs'
-                      : 'text-[#594536] hover:bg-[#F7F1E8]'
-                  } ${collapsed ? 'justify-center px-0' : ''}`}
-                >
-                  <item.icon className="h-4 w-4 shrink-0" />
-                  {!collapsed && <span>{item.label}</span>}
-                </Link>
-              );
-            })}
+            {NAV_GROUPS.map((group) => (
+              <section key={group} className="pt-2 first:pt-0">
+                {!collapsed && <p className="mb-1 px-3.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#A18A73]">{group}</p>}
+                <div className="space-y-0.5">
+                  {NAV_ITEMS.filter((item) => item.group === group).map((item) => {
+                    const active = pathname === item.path || pathname.startsWith(`${item.path}/`);
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        title={collapsed ? item.label : undefined}
+                        className={`flex items-center gap-3 rounded-2xl px-3.5 py-2 text-sm font-semibold transition ${
+                          active
+                            ? 'bg-[#244B3C] text-[#FFFDF9] shadow-xs'
+                            : 'text-[#594536] hover:bg-[#F7F1E8]'
+                        } ${collapsed ? 'justify-center px-0' : ''}`}
+                      >
+                        <item.icon className="h-4 w-4 shrink-0" />
+                        {!collapsed && <span>{item.label}</span>}
+                      </Link>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
           </nav>
         </div>
 
@@ -176,7 +186,7 @@ export default function AppShellLayout({ children }: { children: React.ReactNode
             onClick={() => setMobileOpen(false)}
           />
           <aside className="relative z-10 flex w-72 max-w-[82vw] flex-col justify-between bg-[#FFFDF9] p-5 shadow-xl">
-            <div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
               <div className="mb-6 flex items-center justify-between">
                 <HabiterraLogo href="/dashboard" />
                 <button
@@ -186,23 +196,30 @@ export default function AppShellLayout({ children }: { children: React.ReactNode
                   <X className="h-5 w-5" />
                 </button>
               </div>
-              <nav className="space-y-1">
-                {NAV_ITEMS.map((item) => {
-                  const active = pathname === item.href;
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      onClick={() => setMobileOpen(false)}
-                      className={`flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-semibold ${
-                        active ? 'bg-[#244B3C] text-[#FFFDF9]' : 'text-[#594536] hover:bg-[#F7F1E8]'
-                      }`}
-                    >
-                      <item.icon className="h-4 w-4" />
-                      <span>{item.label}</span>
-                    </Link>
-                  );
-                })}
+              <nav className="space-y-3">
+                {NAV_GROUPS.map((group) => (
+                  <section key={group}>
+                    <p className="mb-1 px-3.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#A18A73]">{group}</p>
+                    <div className="space-y-0.5">
+                      {NAV_ITEMS.filter((item) => item.group === group).map((item) => {
+                        const active = pathname === item.path || pathname.startsWith(`${item.path}/`);
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            onClick={() => setMobileOpen(false)}
+                            className={`flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-semibold ${
+                              active ? 'bg-[#244B3C] text-[#FFFDF9]' : 'text-[#594536] hover:bg-[#F7F1E8]'
+                            }`}
+                          >
+                            <item.icon className="h-4 w-4" />
+                            <span>{item.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
               </nav>
             </div>
             <button
