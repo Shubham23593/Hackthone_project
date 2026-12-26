@@ -23,6 +23,8 @@ HABITERRA provides one account-based workspace for planning and tracking study a
 - Analytics for focus, task completion, workload, and productivity patterns.
 - An accountability mentor and recommendations grounded in student activity.
 - An in-app wallet, achievements, marketplace, inventory, and persistent world builder.
+- Google Calendar two-way sync and `.ics` import/export for individual calendars.
+- Server-timed Web Push reminders for scheduled blocks and focus timer completion, including when the HABITERRA tab is closed.
 
 ## Decision Logic and AI
 
@@ -109,6 +111,13 @@ By default, open `http://localhost:3000`.
 | `FRONTEND_URL` | Allowed frontend origin for credentialed API requests | `http://localhost:3000` |
 | `GEMINI_API_KEY` | Gemini API key for optional AI features | Optional; AI-backed features may use fallbacks |
 | `COOKIE_SECURE` | Whether authentication cookies require HTTPS | `false` locally; enable for HTTPS deployment |
+| `BACKEND_PUBLIC_URL` | Public backend origin used for the Google OAuth callback | `http://localhost:5000` locally |
+| `GOOGLE_CALENDAR_CLIENT_ID` | Google OAuth web client ID | Optional until Calendar is connected |
+| `GOOGLE_CALENDAR_CLIENT_SECRET` | Google OAuth web client secret | Optional until Calendar is connected |
+| `GOOGLE_CALENDAR_REDIRECT_URI` | Exact callback URL registered in Google Cloud | Defaults to `${BACKEND_PUBLIC_URL}/api/calendar/google/callback` |
+| `VAPID_PUBLIC_KEY` | Web Push application server public key | Generate once and keep stable |
+| `VAPID_PRIVATE_KEY` | Web Push application server private key | Keep private; never commit |
+| `VAPID_SUBJECT` | Contact for Web Push providers | A `mailto:` address or HTTPS URL |
 
 ### Frontend (`frontend/.env.local`)
 
@@ -117,6 +126,12 @@ By default, open `http://localhost:3000`.
 | `NEXT_PUBLIC_API_URL` | Backend API base URL | `http://localhost:5000/api` |
 
 Do not commit `.env`, `.env.local`, or secret API keys. The example files contain placeholders only.
+
+### Google Calendar and server reminders
+
+To enable Google Calendar, create an OAuth client in Google Cloud with the Calendar Events scope and add the callback URL shown by `BACKEND_PUBLIC_URL` to its authorized redirect URIs. Set the three `GOOGLE_CALENDAR_*` variables on the backend. Users connect from **Settings → Calendar & reminders**. Google events become busy blocks; scheduled HABITERRA tasks are created or updated in the Google primary calendar. The backend automatically syncs connected accounts about every five minutes, and users can also start a sync immediately from Settings.
+
+To enable reminders, create a VAPID P-256 key pair and set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` on the backend. Each user enables notifications in Settings once per device. The long-running backend checks scheduled task starts/ends and active focus timers every 15 seconds and sends a push through the device's service worker. The backend must run as an always-on Node process; serverless instances that stop between requests cannot run the reminder worker. Push delivery requires HTTPS in production and browser/device notification permission. The local development VAPID pair is stored only in the ignored `backend/.env` file and is not part of this repository.
 
 ## Tests and Checks
 

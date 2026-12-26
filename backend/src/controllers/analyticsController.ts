@@ -153,7 +153,7 @@ export async function getWeeklyAnalytics(req: AuthRequest, res: Response, next: 
 export async function getCategoryAnalytics(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const userId = req.userId!;
-    const categories = ['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal'];
+    const categories = ['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal', 'Home', 'Health', 'Social', 'Finance', 'Hobbies', 'Life Admin'];
 
     const [tasks, sessions] = await Promise.all([
       Task.find({ userId }),
@@ -190,9 +190,11 @@ export async function getDashboardSummary(req: AuthRequest, res: Response, next:
       await Promise.all([
         Task.find({
           userId,
+          isInbox: { $ne: true },
+          isCalendarCommitment: { $ne: true },
           dueDate: { $gte: todayStart, $lte: todayEnd },
         }).sort({ status: 1, priority: 1 }),
-        Task.find({ userId, status: 'pending' }).sort({ dueDate: 1 }).limit(6),
+        Task.find({ userId, status: 'pending', isInbox: { $ne: true }, isCalendarCommitment: { $ne: true } }).sort({ dueDate: 1 }).limit(6),
         ensureWallet(userId),
         WalletTransaction.find({ userId }).sort({ createdAt: -1 }).limit(5),
         getFullWorldState(userId),

@@ -21,6 +21,7 @@ import {
 } from './routes/insightsRoutes';
 import { focusRouter, taskRouter } from './routes/productivityRoutes';
 import { onboardingRouter, userRouter } from './routes/userRoutes';
+import { calendarRouter } from './routes/calendarRoutes';
 
 export function createApp() {
   const app = express();
@@ -93,6 +94,7 @@ export function createApp() {
   app.use('/api/analytics', analyticsRouter);
   app.use('/api/learning', learningRouter);
   app.use('/api/ai', aiRouter);
+  app.use('/api/calendar', calendarRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

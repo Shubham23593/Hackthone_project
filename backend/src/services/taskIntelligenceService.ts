@@ -276,6 +276,8 @@ export function proposeSmartSchedule(params: {
 
   const dayStart = new Date(targetDate);
   dayStart.setHours(startHour, 0, 0, 0);
+  const dayEnd = new Date(targetDate);
+  dayEnd.setHours(23, 59, 59, 999);
   const now = new Date();
   const cursorStartMin =
     dayStart.getTime() < now.getTime() &&
@@ -306,7 +308,7 @@ export function proposeSmartSchedule(params: {
 
   // Eligible pending tasks without a schedule yet on this date, sorted by priorityScore desc
   const pending = tasks
-    .filter((t) => t.status === 'pending')
+    .filter((t) => t.status === 'pending' && !t.isInbox && !t.isCalendarCommitment && new Date(t.dueDate) <= dayEnd)
     .sort((a, b) => {
       const pa = priorityMap.get(a._id.toString())?.priorityScore || 0;
       const pb = priorityMap.get(b._id.toString())?.priorityScore || 0;

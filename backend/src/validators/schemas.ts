@@ -66,7 +66,7 @@ export const onboardingSchema = z.object({
       z.object({
         title: z.string().trim().min(2).max(160),
         category: z
-          .enum(['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal'])
+          .enum(['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal', 'Home', 'Health', 'Social', 'Finance', 'Hobbies', 'Life Admin'])
           .optional()
           .default('Academics'),
         estimatedMinutes: z.number().int().min(5).max(240).optional().default(30),
@@ -84,7 +84,7 @@ export const createTaskSchema = z.object({
   title: z.string().trim().min(2, 'Task title is required').max(160),
   description: z.string().trim().max(1000).optional().default(''),
   category: z
-    .enum(['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal'])
+    .enum(['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal', 'Home', 'Health', 'Social', 'Finance', 'Hobbies', 'Life Admin'])
     .default('Academics'),
   priority: z.enum(['low', 'medium', 'high']).default('medium'),
   taskType: z.enum(['normal', 'consistency']).optional().default('normal'),
@@ -98,6 +98,10 @@ export const createTaskSchema = z.object({
     .optional()
     .default('none'),
   isProjectMilestone: z.boolean().optional().default(false),
+  isInbox: z.boolean().optional().default(false),
+  isCalendarCommitment: z.boolean().optional().default(false),
+  scheduledStart: z.string().optional(),
+  scheduledEnd: z.string().optional(),
   dependsOnTaskId: z.string().optional().nullable(),
   userPriorityOverride: z.boolean().optional().default(false),
   actualMinutes: z.number().int().min(1).max(600).optional(),
@@ -121,6 +125,12 @@ export const approveSubtasksSchema = z.object({
           'Aptitude',
           'Projects',
           'Personal',
+          'Home',
+          'Health',
+          'Social',
+          'Finance',
+          'Hobbies',
+          'Life Admin',
         ]),
         estimatedMinutes: z.number().int().min(5).max(240),
         priority: z.enum(['low', 'medium', 'high']).default('medium'),
@@ -176,7 +186,7 @@ export const startFocusSchema = z.object({
   taskId: z.string().min(1, 'Please select a task for your focus session'),
   title: z.string().trim().min(2, 'Session title is required').max(160).optional(),
   category: z
-    .enum(['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal'])
+    .enum(['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal', 'Home', 'Health', 'Social', 'Finance', 'Hobbies', 'Life Admin'])
     .optional(),
   plannedMinutes: z.number().int().min(1).max(180).optional(),
   selectedDuration: z.number().int().min(1).max(180).optional(),
@@ -188,6 +198,16 @@ export const startFocusSchema = z.object({
 export const interruptFocusSchema = z.object({
   reason: z.string().trim().max(240).optional(),
 });
+
+export const focusNotesSchema = z.object({ notes: z.string().trim().max(2000) });
+
+export const pushSubscriptionSchema = z.object({
+  endpoint: z.string().url().max(2000),
+  expirationTime: z.number().nullable().optional(),
+  keys: z.object({ p256dh: z.string().min(40).max(200), auth: z.string().min(16).max(100) }),
+});
+
+export const pushUnsubscribeSchema = z.object({ endpoint: z.string().url().max(2000) });
 
 export const purchaseSchema = z.object({
   itemSlug: z.string().min(1, 'Item slug is required'),

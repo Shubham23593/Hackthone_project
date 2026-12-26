@@ -35,6 +35,9 @@ export async function listTasks(req: AuthRequest, res: Response, next: NextFunct
       filter.status = 'pending';
     } else if (view === 'completed') {
       filter.status = 'completed';
+    } else if (view === 'inbox') {
+      filter.isInbox = true;
+      filter.status = 'pending';
     }
 
     if (typeof search === 'string' && search.trim()) {
@@ -141,6 +144,10 @@ export async function createTask(req: AuthRequest, res: Response, next: NextFunc
       isRecurring,
       recurrencePattern,
       isProjectMilestone: Boolean(req.body.isProjectMilestone),
+      isInbox: Boolean(req.body.isInbox),
+      isCalendarCommitment: Boolean(req.body.isCalendarCommitment),
+      scheduledStart: req.body.scheduledStart ? new Date(req.body.scheduledStart) : undefined,
+      scheduledEnd: req.body.scheduledEnd ? new Date(req.body.scheduledEnd) : undefined,
       dependsOnTaskId: req.body.dependsOnTaskId || undefined,
       userPriorityOverride: Boolean(req.body.userPriorityOverride),
     });
@@ -171,6 +178,8 @@ export async function updateTask(req: AuthRequest, res: Response, next: NextFunc
       'isRecurring',
       'recurrencePattern',
       'isProjectMilestone',
+      'isInbox',
+      'isCalendarCommitment',
       'userPriorityOverride',
       'actualMinutes',
     ] as const;
@@ -190,9 +199,12 @@ export async function updateTask(req: AuthRequest, res: Response, next: NextFunc
     }
     if (req.body.scheduledStart !== undefined) {
       task.scheduledStart = req.body.scheduledStart ? new Date(req.body.scheduledStart) : undefined;
+      task.startReminderSentAt = undefined;
+      task.endReminderSentAt = undefined;
     }
     if (req.body.scheduledEnd !== undefined) {
       task.scheduledEnd = req.body.scheduledEnd ? new Date(req.body.scheduledEnd) : undefined;
+      task.endReminderSentAt = undefined;
     }
 
     await task.save();
@@ -218,6 +230,7 @@ export async function completeTask(req: AuthRequest, res: Response, next: NextFu
     const actualMinutes = Number(req.body?.actualMinutes) || undefined;
     const existingTask = await Task.findOne({ _id: req.params.id, userId });
     if (!existingTask) throw new AppError('Task not found', 404, 'TASK_NOT_FOUND');
+    if (existingTask.isCalendarCommitment) throw new AppError('Calendar commitments are busy blocks, not completion tasks.', 400, 'CALENDAR_COMMITMENT_NOT_COMPLETABLE');
 
     const todayKey = getDayKey();
 
@@ -516,6 +529,7 @@ export async function applySchedule(req: AuthRequest, res: Response, next: NextF
             scheduledStart: new Date(block.scheduledStart),
             scheduledEnd: new Date(block.scheduledEnd),
           },
+          $unset: { startReminderSentAt: 1, endReminderSentAt: 1 },
         },
         { returnDocument: 'after' }
       );

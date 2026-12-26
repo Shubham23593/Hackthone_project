@@ -457,7 +457,7 @@ export default function OnboardingPage() {
                     onChange={(e) => setNewGoalCategory(e.target.value as TaskCategory)}
                     className="rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-3 py-3 text-sm"
                   >
-                    {['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal'].map(
+                    {['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal', 'Home', 'Health', 'Social', 'Finance', 'Hobbies', 'Life Admin'].map(
                       (c) => (
                         <option key={c} value={c}>
                           {c}

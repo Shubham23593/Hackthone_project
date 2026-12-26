@@ -68,6 +68,7 @@ export function CozyWorldCanvas({
     origY: number;
     moved: boolean;
   } | null>(null);
+  const suppressClickRef = useRef(false);
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -191,6 +192,7 @@ export function CozyWorldCanvas({
     .sort((a, b) => a.y + a.height - (b.y + b.height) || a.x - b.x);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    suppressClickRef.current = false;
     if (!interactive || placingMode) {
       dragRef.current = null;
       return;
@@ -215,6 +217,7 @@ export function CozyWorldCanvas({
   };
 
   const handlePointerUp = () => {
+    if (dragRef.current?.moved) suppressClickRef.current = true;
     dragRef.current = null;
   };
 
@@ -283,6 +286,7 @@ export function CozyWorldCanvas({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onPointerLeave={handlePointerUp}
       className={`relative w-full overflow-hidden flex items-center justify-center select-none ${
         fullScreenMode
@@ -319,7 +323,10 @@ export function CozyWorldCanvas({
           onPointerLeave={() => onTileHover?.(null)}
           onClick={(e) => {
             if (!interactive) return;
-            if (dragRef.current?.moved) return;
+            if (suppressClickRef.current) {
+              suppressClickRef.current = false;
+              return;
+            }
             // Always resolve from the release/click event. Hover state may be stale on
             // touch input, after scrolling, or when the pointer moves between frames.
             const coord = coordFromPointer(e);

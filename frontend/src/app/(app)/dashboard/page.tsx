@@ -32,7 +32,7 @@ import {
 import { useAuth, useToast } from '@/components/providers/AppProviders';
 import { CircularProgressRing, StatusPill } from '@/components/ui/UiElements';
 import { CozyWorldCanvas } from '@/components/world/CozyWorldCanvas';
-import { analyticsApi, extractApiError, onboardingApi, tasksApi } from '@/lib/api';
+import { analyticsApi, consistencyApi, extractApiError, onboardingApi, tasksApi } from '@/lib/api';
 
 function getGreeting() {
   const hr = new Date().getHours();
@@ -46,6 +46,13 @@ export default function DashboardPage() {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
   const [showMoreDetails, setShowMoreDetails] = useState(false);
+  const [availableMinutes, setAvailableMinutes] = useState(25);
+
+  const nextTaskQuery = useQuery({
+    queryKey: ['next-task-suggestion'],
+    queryFn: () => tasksApi.list({ status: 'pending', sort: 'smart' }),
+  });
+  const checkinQuery = useQuery({ queryKey: ['consistency'], queryFn: consistencyApi.get });
 
   const dashboardQuery = useQuery({
     queryKey: ['dashboard'],
@@ -78,6 +85,7 @@ export default function DashboardPage() {
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['wallet'] });
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      queryClient.invalidateQueries({ queryKey: ['next-task-suggestion'] });
       queryClient.invalidateQueries({ queryKey: ['analytics-overview'] });
       queryClient.invalidateQueries({ queryKey: ['analytics-weekly'] });
       queryClient.invalidateQueries({ queryKey: ['analytics-categories'] });
@@ -124,6 +132,15 @@ export default function DashboardPage() {
   const helpfulInsights = (intel?.insights || []).filter((i) => i.sufficientData).slice(0, 3);
 
   const firstName = user?.fullName.split(' ')[0] || 'Scholar';
+  const availableTasks = [...(nextTaskQuery.data || [])]
+    .filter((task) => !task.isInbox && !task.isCalendarCommitment && !task.blockedByTitle);
+  const energyLevel = checkinQuery.data?.todayCheckIn?.energyLevel;
+  const fittingTasks = availableTasks.filter((task) => task.estimatedMinutes <= availableMinutes);
+  const nextTask = [...(fittingTasks.length ? fittingTasks : availableTasks)]
+    .sort((a, b) => {
+      const shortTaskPreference = (task: typeof a) => energyLevel !== undefined && energyLevel <= 2 && task.estimatedMinutes <= 30 ? 12 : 0;
+      return ((b.priorityScore || 0) + shortTaskPreference(b)) - ((a.priorityScore || 0) + shortTaskPreference(a));
+    })[0];
 
   return (
     <div className="space-y-6">
@@ -216,6 +233,11 @@ export default function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      <section className="habiterra-panel flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+        <div className="min-w-0"><div className="flex flex-wrap items-center gap-3"><p className="text-[11px] font-bold uppercase tracking-[.16em] text-[#907B67]">What should I do now?</p><label className="text-[11px] font-semibold text-[#907B67]">I have <select value={availableMinutes} onChange={(e) => setAvailableMinutes(Number(e.target.value))} className="rounded-lg border border-[#D6BFA5] bg-white px-2 py-1 text-[#244B3C]">{[15,25,45,60,90,120].map((m) => <option key={m} value={m}>{m} min</option>)}</select></label></div>{nextTask ? <><h2 className="mt-1 text-lg font-bold text-[#244B3C]">{nextTask.title}</h2><p className="mt-1 text-xs text-[#907B67]">{nextTask.priorityReason || `${nextTask.category} · ${nextTask.estimatedMinutes} min`} · {nextTask.estimatedMinutes} min {nextTask.estimatedMinutes > availableMinutes ? ' (longer than your available window)' : 'fits your available window'}{energyLevel !== undefined ? ` · energy ${energyLevel}/5` : ''}{nextTask.dueDate ? ` · Due ${new Date(nextTask.dueDate).toLocaleDateString()}` : ''}</p></> : <p className="mt-1 text-sm text-[#907B67]">No unblocked tasks are waiting. Capture something new or take a break.</p>}</div>
+        {nextTask && <div className="flex shrink-0 gap-2"><Link href={`/focus?taskId=${nextTask._id}`} className="inline-flex items-center gap-2 rounded-xl bg-[#244B3C] px-4 py-2.5 text-xs font-bold text-white"><Timer className="h-4 w-4" />Focus on this</Link><Link href={`/tasks?task=${nextTask._id}`} className="rounded-xl border border-[#D6BFA5] bg-white px-4 py-2.5 text-xs font-bold text-[#244B3C]">Open task</Link></div>}
+      </section>
 
       {/* Top 4 Clear Overview & Analytics KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

@@ -20,6 +20,8 @@ export interface IFocusSession extends Document {
   actualDuration: number;
   status: FocusSessionStatus;
   interruptionReason?: string;
+  notes: string;
+  completionNotificationSentAt?: Date;
   rewardType?: 'daily_consistency' | 'none';
   rewardClaimed: boolean;
   coinsAwarded: number;
@@ -34,7 +36,7 @@ const focusSessionSchema = new Schema<IFocusSession>(
     title: { type: String, required: true, trim: true, maxlength: 160 },
     category: {
       type: String,
-      enum: ['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal'],
+      enum: ['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal', 'Home', 'Health', 'Social', 'Finance', 'Hobbies', 'Life Admin'],
       default: 'Academics',
     },
     plannedMinutes: { type: Number, required: true, min: 1, max: 180 },
@@ -54,6 +56,8 @@ const focusSessionSchema = new Schema<IFocusSession>(
       index: true,
     },
     interruptionReason: { type: String, trim: true, maxlength: 240 },
+    notes: { type: String, trim: true, maxlength: 2000, default: '' },
+    completionNotificationSentAt: { type: Date },
     rewardType: {
       type: String,
       enum: ['daily_consistency', 'none'],

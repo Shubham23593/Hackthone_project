@@ -4,7 +4,13 @@ export type TaskCategory =
   | 'Development'
   | 'Aptitude'
   | 'Projects'
-  | 'Personal';
+  | 'Personal'
+  | 'Home'
+  | 'Health'
+  | 'Social'
+  | 'Finance'
+  | 'Hobbies'
+  | 'Life Admin';
 
 export type TaskPriority = 'low' | 'medium' | 'high';
 export type TaskStatus = 'pending' | 'completed' | 'missed';
@@ -66,6 +72,8 @@ export interface TaskItem {
   isRecurring: boolean;
   recurrencePattern: 'none' | 'daily' | 'weekdays' | 'weekly';
   isProjectMilestone: boolean;
+  isInbox?: boolean;
+  isCalendarCommitment?: boolean;
   dependsOnTaskId?: string | null;
   parentTaskId?: string;
   postponedCount?: number;
@@ -176,6 +184,7 @@ export interface FocusSessionItem {
   actualDuration?: number;
   status: 'active' | 'paused' | 'completed' | 'interrupted' | 'cancelled';
   interruptionReason?: string;
+  notes?: string;
   rewardType?: 'daily_consistency' | 'none';
   rewardClaimed: boolean;
   coinsAwarded: number;

@@ -56,6 +56,18 @@ export async function listFocusSessions(req: AuthRequest, res: Response, next: N
   }
 }
 
+export async function saveFocusNotes(req: AuthRequest, res: Response, next: NextFunction) {
+  try {
+    const session = await FocusSession.findOneAndUpdate(
+      { _id: req.params.id, userId: req.userId!, status: { $in: ['completed', 'interrupted', 'cancelled'] } },
+      { $set: { notes: req.body.notes } },
+      { returnDocument: 'after' }
+    );
+    if (!session) throw new AppError('Finished focus session not found', 404, 'SESSION_NOT_FOUND');
+    res.json({ success: true, session });
+  } catch (err) { next(err); }
+}
+
 export async function startFocusSession(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const userId = req.userId!;

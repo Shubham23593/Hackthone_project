@@ -14,6 +14,7 @@ import {
   Flame,
   Globe2,
   LayoutDashboard,
+  CalendarDays,
   Loader2,
   LogOut,
   Menu,
@@ -31,6 +32,7 @@ import { economyApi } from '@/lib/api';
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
   { href: '/tasks', label: 'My Tasks', icon: CheckSquare },
+  { href: '/life', label: 'Life Planner', icon: CalendarDays },
   { href: '/focus', label: 'Focus Sessions', icon: Timer },
   { href: '/world', label: 'My World', icon: Globe2 },
   { href: '/marketplace', label: 'Marketplace', icon: Store },

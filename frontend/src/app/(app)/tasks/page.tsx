@@ -6,6 +6,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Calendar as CalendarIcon,
   CalendarClock,
+  Download,
+  Upload,
+  Inbox,
   CheckCircle2,
   Circle,
   Clock,
@@ -42,16 +45,46 @@ const CATEGORIES: Array<'All' | TaskCategory> = [
   'Aptitude',
   'Projects',
   'Personal',
+  'Home',
+  'Health',
+  'Social',
+  'Finance',
+  'Hobbies',
+  'Life Admin',
 ];
 
 const VIEWS = [
+  { id: 'inbox', label: 'Quick Capture Inbox' },
   { id: 'all', label: 'All Tasks' },
   { id: 'today', label: 'Today' },
   { id: 'upcoming', label: 'Upcoming' },
   { id: 'completed', label: 'Completed' },
   { id: 'calendar', label: 'Calendar' },
+  { id: 'projects', label: 'Projects & Milestones' },
   { id: 'schedule', label: 'Smart Schedule' },
 ] as const;
+
+function calendarStamp(value: Date) {
+  return value.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
+function downloadCalendar(tasks: TaskItem[]) {
+  const events = tasks.filter((t) => t.status === 'pending' && t.scheduledStart && t.scheduledEnd).map((t) => [
+    'BEGIN:VEVENT', `UID:${t._id}@habiterra`, `DTSTAMP:${calendarStamp(new Date())}`,
+    `DTSTART:${calendarStamp(new Date(t.scheduledStart!))}`, `DTEND:${calendarStamp(new Date(t.scheduledEnd!))}`,
+    `SUMMARY:${t.title.replace(/[\\,;]/g, ' ')}`, `DESCRIPTION:${(t.description || t.category).replace(/[\\,;]/g, ' ')}`, 'END:VEVENT',
+  ].join('\r\n'));
+  const blob = new Blob([`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//HABITERRA//Planner//EN\r\n${events.join('\r\n')}\r\nEND:VCALENDAR`], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'habiterra-plan.ics'; anchor.click(); URL.revokeObjectURL(url);
+}
+
+function parseIcsDate(raw: string) {
+  const value = raw.trim();
+  const match = value.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/);
+  if (!match) return null;
+  const [, y, mo, d, h = '00', mi = '00', s = '00', utc] = match;
+  return new Date(utc ? `${y}-${mo}-${d}T${h}:${mi}:${s}Z` : `${y}-${mo}-${d}T${h}:${mi}:${s}`);
+}
 
 export default function TasksPage() {
   const { pushToast } = useToast();
@@ -62,6 +95,7 @@ export default function TasksPage() {
   const [priorityFilter, setPriorityFilter] = useState<'All' | TaskPriority>('All');
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('smart');
+  const [scheduleDate, setScheduleDate] = useState(() => new Date().toISOString().slice(0, 10));
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
@@ -94,12 +128,13 @@ export default function TasksPage() {
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurrencePattern, setRecurrencePattern] = useState<'daily' | 'weekdays' | 'weekly'>('daily');
   const [isProjectMilestone, setIsProjectMilestone] = useState(false);
+  const [quickCapture, setQuickCapture] = useState('');
 
   const tasksQuery = useQuery({
     queryKey: ['tasks', view, category, priorityFilter, search, sort],
     queryFn: () =>
       tasksApi.list({
-        view: view === 'calendar' || view === 'schedule' ? 'all' : view,
+        view: view === 'calendar' || view === 'schedule' || view === 'projects' ? 'all' : view,
         category,
         priority: priorityFilter,
         search,
@@ -113,6 +148,7 @@ export default function TasksPage() {
     queryClient.invalidateQueries({ queryKey: ['wallet'] });
     queryClient.invalidateQueries({ queryKey: ['analytics-weekly'] });
     queryClient.invalidateQueries({ queryKey: ['analytics-intelligence'] });
+    queryClient.invalidateQueries({ queryKey: ['next-task-suggestion'] });
   };
 
   const createMutation = useMutation({
@@ -182,7 +218,7 @@ export default function TasksPage() {
   });
 
   const proposeScheduleMutation = useMutation({
-    mutationFn: () => tasksApi.proposeSchedule(),
+    mutationFn: () => tasksApi.proposeSchedule(new Date(`${scheduleDate}T12:00:00`).toISOString()),
     onSuccess: (res) => {
       setScheduleProposal({
         blocks: res.blocks,
@@ -220,6 +256,28 @@ export default function TasksPage() {
     },
     onError: (err) => pushToast(extractApiError(err), 'error'),
   });
+
+  const captureMutation = useMutation({
+    mutationFn: () => tasksApi.create({ title: quickCapture.trim(), category: 'Personal', priority: 'medium', estimatedMinutes: 30, isInbox: true }),
+    onSuccess: () => { setQuickCapture(''); invalidateAll(); pushToast('Saved to your capture inbox.'); },
+    onError: (e) => pushToast(extractApiError(e), 'error'),
+  });
+
+  const importCalendar = async (file?: File) => {
+    if (!file) return;
+    const text = await file.text();
+    const unfolded = text.replace(/\r?\n[ \t]/g, '');
+    const events = unfolded.split('BEGIN:VEVENT').slice(1).map((block) => {
+      const lines = block.split(/\r?\n/); const values: Record<string, string> = {};
+      for (const line of lines) { const colon = line.indexOf(':'); if (colon > 0) values[line.slice(0, colon).split(';')[0]] = line.slice(colon + 1); }
+      const start = parseIcsDate(values.DTSTART || ''); const end = parseIcsDate(values.DTEND || '');
+      return { title: (values.SUMMARY || 'Calendar commitment').replace(/\\n/g, ' ').replace(/\\,/g, ','), start, end };
+    }).filter((e) => e.start && e.end && e.end > e.start);
+    try {
+      for (const event of events) await tasksApi.create({ title: event.title, description: 'Imported calendar commitment', category: 'Personal', priority: 'medium', dueDate: event.start!.toISOString(), estimatedMinutes: Math.max(5, Math.ceil((event.end!.getTime() - event.start!.getTime()) / 60_000)), scheduledStart: event.start!.toISOString(), scheduledEnd: event.end!.toISOString(), isCalendarCommitment: true });
+      invalidateAll(); pushToast(`Imported ${events.length} calendar event(s).`);
+    } catch (e) { pushToast(extractApiError(e), 'error'); }
+  };
 
   const openNewModal = () => {
     setEditingTask(null);
@@ -307,6 +365,7 @@ export default function TasksPage() {
 
   const tasks = tasksQuery.data || [];
   const pendingOptions = tasks.filter((t) => t.status === 'pending' && t._id !== editingTask?._id);
+  const projectGroups = tasks.filter((parent) => tasks.some((child) => child.parentTaskId === parent._id)).map((parent) => ({ parent, children: tasks.filter((child) => child.parentTaskId === parent._id) }));
 
   return (
     <div className="space-y-6">
@@ -342,6 +401,14 @@ export default function TasksPage() {
             New Task
           </button>
         </div>
+
+        <form onSubmit={(e) => { e.preventDefault(); if (quickCapture.trim()) captureMutation.mutate(); }} className="flex flex-col gap-2 rounded-2xl border border-[#D6BFA5]/60 bg-[#F7F1E8]/60 p-3 sm:flex-row">
+          <div className="flex flex-1 items-center gap-2"><Inbox className="ml-1 h-4 w-4 shrink-0 text-[#907B67]" /><input value={quickCapture} onChange={(e) => setQuickCapture(e.target.value)} placeholder="Quick capture: save a task or reminder to sort later" className="min-w-0 flex-1 bg-transparent px-1 py-2 text-sm outline-none" /></div>
+          <button disabled={!quickCapture.trim() || captureMutation.isPending} className="rounded-xl bg-[#244B3C] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">Save to inbox</button>
+          <label className="cursor-pointer rounded-xl border border-[#D6BFA5] bg-white px-3 py-2 text-center text-xs font-bold text-[#244B3C]"><Upload className="mr-1 inline h-3.5 w-3.5" />Import .ics<input type="file" accept=".ics,text/calendar" className="hidden" onChange={(e) => { void importCalendar(e.target.files?.[0]); e.currentTarget.value = ''; }} /></label>
+          <button type="button" onClick={() => downloadCalendar(tasksQuery.data || [])} className="rounded-xl border border-[#D6BFA5] bg-white px-3 py-2 text-xs font-bold text-[#244B3C]"><Download className="mr-1 inline h-3.5 w-3.5" />Export .ics</button>
+          <Link href="/settings" className="rounded-xl border border-[#D6BFA5] bg-white px-3 py-2 text-xs font-bold text-[#244B3C]">Reminder settings</Link>
+        </form>
 
         {view !== 'schedule' && (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -418,6 +485,8 @@ export default function TasksPage() {
               Generate Proposed Schedule
             </button>
           </div>
+
+          <label className="flex items-center gap-2 text-xs font-semibold text-[#594536]">Plan date <input type="date" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} className="rounded-xl border border-[#D6BFA5] bg-white px-3 py-2 text-xs" /></label>
 
           {scheduleProposal && (
             <div className="space-y-4">
@@ -496,6 +565,8 @@ export default function TasksPage() {
             </div>
           )}
         </div>
+      ) : view === 'projects' ? (
+        <div className="space-y-4">{projectGroups.length === 0 ? <div className="habiterra-panel p-10 text-center"><GitBranch className="mx-auto mb-3 h-8 w-8 text-[#A8B9A0]" /><h2 className="font-bold text-[#244B3C]">No project breakdowns yet</h2><p className="mt-1 text-sm text-[#907B67]">Open a large task and use Break Into Steps to create a project journey with linked subtasks.</p></div> : projectGroups.map(({ parent, children }) => { const doneCount = children.filter((t) => t.status === 'completed').length; return <section key={parent._id} className="habiterra-panel p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-widest text-[#907B67]">Project journey</p><h2 className="mt-1 text-lg font-bold text-[#244B3C]">{parent.title}</h2><p className="mt-1 text-xs text-[#907B67]">{doneCount} of {children.length} steps complete · parent {parent.status}</p></div><button onClick={() => openEditModal(parent)} className="rounded-xl border border-[#D6BFA5] px-3 py-2 text-xs font-bold text-[#244B3C]">Edit project</button></div><div className="mt-4 h-2 overflow-hidden rounded-full bg-[#F7F1E8]"><div className="h-full rounded-full bg-[#6C9779]" style={{ width: `${Math.round(doneCount / Math.max(1, children.length) * 100)}%` }} /></div><div className="mt-4 space-y-2">{children.map((child, i) => <div key={child._id} className="flex items-center gap-3 rounded-xl bg-[#F7F1E8] px-3 py-2.5"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-[10px] font-bold text-[#244B3C]">{i + 1}</span><span className={`min-w-0 flex-1 text-sm font-semibold ${child.status === 'completed' ? 'text-[#907B67] line-through' : 'text-[#594536]'}`}>{child.title}</span>{child.blockedByTitle ? <span className="text-[10px] font-bold text-[#9b4444]">Blocked by {child.blockedByTitle}</span> : child.status === 'completed' ? <span className="text-[10px] font-bold text-[#244B3C]">Done</span> : <Link href={`/focus?taskId=${child._id}`} className="text-[10px] font-bold text-[#244B3C]">Focus</Link>}</div>)}</div></section>; })}</div>
       ) : tasks.length === 0 ? (
         <div className="habiterra-panel p-12 text-center space-y-3">
           <Sparkles className="mx-auto h-9 w-9 text-[#A8B9A0]" />
@@ -562,17 +633,19 @@ export default function TasksPage() {
               >
                 <div className="flex items-start gap-3.5 min-w-0 flex-1">
                   <button
-                    disabled={done || completeMutation.isPending}
-                    onClick={() => completeMutation.mutate(task._id)}
+                    disabled={(!task.isInbox && done) || completeMutation.isPending || Boolean(task.isCalendarCommitment)}
+                    onClick={() => task.isInbox
+                      ? updateMutation.mutate({ id: task._id, payload: { isInbox: false, dueDate: new Date().toISOString() } })
+                      : completeMutation.mutate(task._id)}
                     className="mt-0.5 shrink-0 cursor-pointer disabled:cursor-default"
                     title={
                       isConsistency && !done
                         ? `Requires ${reqFocusMin}m across ${reqSess} focus session(s) today`
                         : undefined
                     }
-                    aria-label={`Mark ${task.title} complete`}
+                    aria-label={task.isInbox ? `Plan ${task.title}` : `Mark ${task.title} complete`}
                   >
-                    {done ? (
+                    {task.isInbox ? <span className="rounded-lg bg-[#244B3C] px-2 py-1 text-[10px] font-bold text-white">Plan</span> : done ? (
                       <CheckCircle2 className="h-6 w-6 text-[#244B3C]" />
                     ) : (
                       <Circle className="h-6 w-6 text-[#907B67] hover:text-[#244B3C]" />
@@ -597,7 +670,7 @@ export default function TasksPage() {
                         {isConsistency && <Flame className="h-3 w-3" />}
                         {isConsistency
                           ? 'Daily Consistency — +10 Coins'
-                          : 'Normal Task — +2 Coins'}
+                          : task.isCalendarCommitment ? 'Calendar Commitment' : task.isInbox ? 'Inbox item' : 'Normal Task — +2 Coins'}
                       </span>
                       {!done && task.priorityScore !== undefined && (
                         <span className="rounded-full bg-[#A8B9A0]/30 px-2.5 py-0.5 text-[10px] font-bold text-[#19392E]">

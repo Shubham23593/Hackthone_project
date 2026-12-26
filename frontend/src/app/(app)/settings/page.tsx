@@ -1,12 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useMutation } from '@tanstack/react-query';
-import { KeyRound, Loader2, LogOut, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { BellRing, CalendarDays, KeyRound, Loader2, LogOut, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { useAuth, useToast } from '@/components/providers/AppProviders';
 import { ProfileAvatarPicker } from '@/components/ui/ProfileAvatarPicker';
-import { extractApiError, onboardingApi, usersApi } from '@/lib/api';
+import { calendarApi, extractApiError, onboardingApi, usersApi } from '@/lib/api';
 import { resolveAvatarUrl } from '@/lib/profileAvatars';
 import type { UserProfile } from '@/types/habiterra';
 
@@ -20,6 +20,61 @@ function SettingsForm({ user }: { user: UserProfile }) {
   const router = useRouter();
   const { setUser, logout } = useAuth();
   const { pushToast } = useToast();
+  const queryClient = useQueryClient();
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const calendarStatus = useQuery({ queryKey: ['google-calendar-status'], queryFn: calendarApi.googleStatus });
+
+  useEffect(() => {
+    let active = true;
+    if ('serviceWorker' in navigator && 'PushManager' in window) {
+      navigator.serviceWorker.getRegistration('/sw.js').then((registration) => registration?.pushManager.getSubscription()).then((subscription) => { if (active) setPushEnabled(Boolean(subscription)); }).catch(() => undefined);
+    }
+    return () => { active = false; };
+  }, []);
+
+  const connectGoogleMutation = useMutation({
+    mutationFn: calendarApi.beginGoogleConnect,
+    onSuccess: (result) => window.location.assign(result.authorizationUrl),
+    onError: (err) => pushToast(extractApiError(err), 'error'),
+  });
+  const syncGoogleMutation = useMutation({
+    mutationFn: calendarApi.syncGoogle,
+    onSuccess: (result) => { queryClient.invalidateQueries({ queryKey: ['tasks'] }); queryClient.invalidateQueries({ queryKey: ['life-tasks'] }); queryClient.invalidateQueries({ queryKey: ['dashboard'] }); queryClient.invalidateQueries({ queryKey: ['google-calendar-status'] }); pushToast(result.message); },
+    onError: (err) => pushToast(extractApiError(err), 'error'),
+  });
+  const disconnectGoogleMutation = useMutation({
+    mutationFn: calendarApi.disconnectGoogle,
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['google-calendar-status'] }); queryClient.invalidateQueries({ queryKey: ['tasks'] }); queryClient.invalidateQueries({ queryKey: ['life-tasks'] }); pushToast('Google Calendar disconnected.', 'info'); },
+    onError: (err) => pushToast(extractApiError(err), 'error'),
+  });
+
+  const enablePush = async () => {
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) throw new Error('This browser does not support Web Push.');
+      const config = await calendarApi.pushConfig();
+      if (!config.configured || !config.publicKey) throw new Error('Server push is not configured yet. Add the VAPID environment keys first.');
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') throw new Error('Allow notifications in your browser to enable scheduled reminders.');
+      const registration = await navigator.serviceWorker.register('/sw.js');
+      const key = config.publicKey.replace(/-/g, '+').replace(/_/g, '/');
+      const paddedKey = key + '='.repeat((4 - key.length % 4) % 4);
+      const applicationServerKey = Uint8Array.from(atob(paddedKey), (character) => character.charCodeAt(0));
+      const subscription = await registration.pushManager.getSubscription() || await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+      await calendarApi.subscribePush(subscription.toJSON());
+      setPushEnabled(true);
+      pushToast('Server reminders enabled. They can arrive even when HABITERRA is closed.');
+    } catch (err) { pushToast(extractApiError(err, err instanceof Error ? err.message : 'Could not enable reminders.'), 'error'); }
+  };
+
+  const disablePush = async () => {
+    try {
+      const registration = await navigator.serviceWorker.getRegistration('/sw.js');
+      const subscription = await registration?.pushManager.getSubscription();
+      if (subscription) { await calendarApi.unsubscribePush(subscription.endpoint); await subscription.unsubscribe(); }
+      setPushEnabled(false);
+      pushToast('Server reminders disabled.', 'info');
+    } catch (err) { pushToast(extractApiError(err), 'error'); }
+  };
 
   const [fullName, setFullName] = useState(user.fullName || '');
   const [avatarUrl, setAvatarUrl] = useState<string>(resolveAvatarUrl(user.avatarUrl));
@@ -199,6 +254,16 @@ function SettingsForm({ user }: { user: UserProfile }) {
             )}
             Save Changes
           </button>
+        </div>
+      </div>
+
+      <div className="habiterra-panel space-y-5 p-6 sm:p-8">
+        <h2 className="text-lg font-bold text-[#244B3C]">Calendar & reminders</h2>
+        <div className="rounded-2xl border border-[#D6BFA5]/60 bg-[#F7F1E8]/60 p-4">
+          <div className="flex items-start gap-3"><CalendarDays className="mt-0.5 h-5 w-5 shrink-0 text-[#244B3C]" /><div className="min-w-0 flex-1"><h3 className="text-sm font-bold text-[#244B3C]">Google Calendar</h3><p className="mt-1 text-xs text-[#907B67]">Google events sync into your planner and scheduled HABITERRA tasks sync to your primary calendar automatically about every five minutes.</p><p className="mt-2 text-xs font-semibold text-[#594536]">{calendarStatus.data?.connected ? `Connected${calendarStatus.data.lastSyncedAt ? ` · last sync ${new Date(calendarStatus.data.lastSyncedAt).toLocaleString()}` : ''}` : calendarStatus.data?.configured ? 'Not connected' : 'Server OAuth credentials need setup'}</p><div className="mt-3 flex flex-wrap gap-2">{calendarStatus.data?.connected ? <><button onClick={() => syncGoogleMutation.mutate()} disabled={syncGoogleMutation.isPending} className="rounded-xl bg-[#244B3C] px-4 py-2 text-xs font-bold text-white">{syncGoogleMutation.isPending ? 'Syncing…' : 'Sync now'}</button><button onClick={() => disconnectGoogleMutation.mutate()} disabled={disconnectGoogleMutation.isPending} className="rounded-xl border border-[#D6BFA5] bg-white px-4 py-2 text-xs font-bold text-[#594536]">Disconnect</button></> : <button onClick={() => connectGoogleMutation.mutate()} disabled={!calendarStatus.data?.configured || connectGoogleMutation.isPending} className="rounded-xl bg-[#244B3C] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{connectGoogleMutation.isPending ? 'Opening Google…' : 'Connect Google Calendar'}</button>}</div></div></div>
+        </div>
+        <div className="rounded-2xl border border-[#D6BFA5]/60 bg-[#F7F1E8]/60 p-4">
+          <div className="flex items-start gap-3"><BellRing className="mt-0.5 h-5 w-5 shrink-0 text-[#244B3C]" /><div className="min-w-0 flex-1"><h3 className="text-sm font-bold text-[#244B3C]">Reminders that work with HABITERRA closed</h3><p className="mt-1 text-xs text-[#907B67]">Web Push sends a notification when a focus timer reaches zero and before or at the end of scheduled work blocks.</p><button onClick={() => pushEnabled ? void disablePush() : void enablePush()} className={`mt-3 rounded-xl px-4 py-2 text-xs font-bold ${pushEnabled ? 'border border-[#D6BFA5] bg-white text-[#594536]' : 'bg-[#244B3C] text-white'}`}>{pushEnabled ? 'Disable server reminders' : 'Enable server reminders'}</button></div></div>
         </div>
       </div>
 

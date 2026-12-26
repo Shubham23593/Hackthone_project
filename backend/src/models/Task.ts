@@ -6,7 +6,13 @@ export type TaskCategory =
   | 'Development'
   | 'Aptitude'
   | 'Projects'
-  | 'Personal';
+  | 'Personal'
+  | 'Home'
+  | 'Health'
+  | 'Social'
+  | 'Finance'
+  | 'Hobbies'
+  | 'Life Admin';
 
 export type TaskPriority = 'low' | 'medium' | 'high';
 export type TaskStatus = 'pending' | 'completed' | 'missed';
@@ -38,6 +44,13 @@ export interface ITask extends Document {
   isRecurring: boolean;
   recurrencePattern: 'none' | 'daily' | 'weekdays' | 'weekly';
   isProjectMilestone: boolean;
+  isInbox: boolean;
+  isCalendarCommitment: boolean;
+  calendarProviderEventId?: string;
+  googleCalendarEventId?: string;
+  googleCalendarSnapshot?: string;
+  endReminderSentAt?: Date;
+  startReminderSentAt?: Date;
   dependsOnTaskId?: Types.ObjectId;
   parentTaskId?: Types.ObjectId;
   postponedCount: number;
@@ -59,7 +72,7 @@ const taskSchema = new Schema<ITask>(
     description: { type: String, default: '', trim: true, maxlength: 1000 },
     category: {
       type: String,
-      enum: ['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal'],
+      enum: ['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal', 'Home', 'Health', 'Social', 'Finance', 'Hobbies', 'Life Admin'],
       default: 'Academics',
       index: true,
     },
@@ -105,6 +118,13 @@ const taskSchema = new Schema<ITask>(
       default: 'none',
     },
     isProjectMilestone: { type: Boolean, default: false },
+    isInbox: { type: Boolean, default: false, index: true },
+    isCalendarCommitment: { type: Boolean, default: false },
+    calendarProviderEventId: { type: String, index: true },
+    googleCalendarEventId: { type: String },
+    googleCalendarSnapshot: { type: String },
+    endReminderSentAt: { type: Date },
+    startReminderSentAt: { type: Date },
     dependsOnTaskId: { type: Schema.Types.ObjectId, ref: 'Task' },
     parentTaskId: { type: Schema.Types.ObjectId, ref: 'Task' },
     postponedCount: { type: Number, default: 0, min: 0 },

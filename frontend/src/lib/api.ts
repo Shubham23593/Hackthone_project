@@ -181,6 +181,10 @@ export const tasksApi = {
     isRecurring?: boolean;
     recurrencePattern?: 'none' | 'daily' | 'weekdays' | 'weekly';
     isProjectMilestone?: boolean;
+    isInbox?: boolean;
+    isCalendarCommitment?: boolean;
+    scheduledStart?: string;
+    scheduledEnd?: string;
     dependsOnTaskId?: string | null;
     userPriorityOverride?: boolean;
   }) => {
@@ -317,6 +321,10 @@ export const focusApi = {
       message: string;
     }>(`/focus/${id}/cancel`, reason ? { reason } : {});
     return data;
+  },
+  saveNotes: async (id: string, notes: string) => {
+    const { data } = await apiClient.patch<{ success: boolean; session: FocusSessionItem }>(`/focus/${id}/notes`, { notes });
+    return data.session;
   },
 };
 
@@ -529,6 +537,37 @@ export const consistencyApi = {
       coinsAwarded: number;
       remainingMissions: RecoveryMissionEntry[];
     }>('/recovery/complete', { missionId });
+    return data;
+  },
+};
+
+export const calendarApi = {
+  googleStatus: async () => {
+    const { data } = await apiClient.get<{ success: boolean; configured: boolean; connected: boolean; connectedAt: string | null; lastSyncedAt: string | null }>('/calendar/google/status');
+    return data;
+  },
+  beginGoogleConnect: async () => {
+    const { data } = await apiClient.post<{ success: boolean; authorizationUrl: string; redirectUri: string }>('/calendar/google/connect');
+    return data;
+  },
+  syncGoogle: async () => {
+    const { data } = await apiClient.post<{ success: boolean; message: string; imported: number; exportedOrUpdated: number }>('/calendar/google/sync');
+    return data;
+  },
+  disconnectGoogle: async () => {
+    const { data } = await apiClient.delete<{ success: boolean; message: string }>('/calendar/google/disconnect');
+    return data;
+  },
+  pushConfig: async () => {
+    const { data } = await apiClient.get<{ success: boolean; configured: boolean; publicKey: string | null }>('/calendar/push/config');
+    return data;
+  },
+  subscribePush: async (subscription: PushSubscriptionJSON) => {
+    const { data } = await apiClient.post<{ success: boolean; message: string }>('/calendar/push/subscriptions', subscription);
+    return data;
+  },
+  unsubscribePush: async (endpoint: string) => {
+    const { data } = await apiClient.delete<{ success: boolean }>('/calendar/push/subscriptions', { data: { endpoint } });
     return data;
   },
 };

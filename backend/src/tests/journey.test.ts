@@ -169,6 +169,13 @@ async function runTests() {
     const initialHappiness = worldRes.data.world.cityMetrics.happinessScore;
     assert.equal(worldRes.data.world.cityMetrics.necessities.roadConnectivity, 100);
 
+    const calendarStatus = await api('/api/calendar/google/status');
+    assert.equal(calendarStatus.status, 200);
+    assert.equal(typeof calendarStatus.data.configured, 'boolean');
+    const pushConfig = await api('/api/calendar/push/config');
+    assert.equal(pushConfig.status, 200);
+    assert.equal(typeof pushConfig.data.configured, 'boolean');
+
     // 8. Normal Task creation (+2) & 9. Completion & 10. Duplicate prevention
     const createTaskRes = await api('/api/tasks', {
       method: 'POST',
@@ -188,6 +195,17 @@ async function runTests() {
     assert.equal(completeTaskRes.data.coinsAwarded, 2, 'Normal task awards exactly 2 coins');
     const duplicateCompleteRes = await api(`/api/tasks/${taskId}/complete`, { method: 'POST' });
     assert.equal(duplicateCompleteRes.data.coinsAwarded, 0);
+
+    const inboxTask = await api('/api/tasks', { method: 'POST', body: JSON.stringify({ title: 'Capture a reminder', category: 'Personal', estimatedMinutes: 15, isInbox: true }) });
+    assert.equal(inboxTask.status, 201);
+    assert.equal(inboxTask.data.task.isInbox, true);
+    const inboxList = await api('/api/tasks?view=inbox');
+    assert.ok(inboxList.data.tasks.some((task: { _id: string }) => task._id === inboxTask.data.task._id));
+
+    const calendarBlock = await api('/api/tasks', { method: 'POST', body: JSON.stringify({ title: 'External calendar block', category: 'Personal', estimatedMinutes: 60, isCalendarCommitment: true, dueDate: new Date(Date.now() + 60 * 60_000).toISOString(), scheduledStart: new Date(Date.now() + 60 * 60_000).toISOString(), scheduledEnd: new Date(Date.now() + 2 * 60 * 60_000).toISOString() }) });
+    assert.equal(calendarBlock.status, 201);
+    const completeCalendarBlock = await api(`/api/tasks/${calendarBlock.data.task._id}/complete`, { method: 'POST' });
+    assert.equal(completeCalendarBlock.status, 400);
 
     // 11. Focus timer completion on normal task -> 0 extra coins; Daily Consistency focus -> +10 coins
     const normalFocusTarget = await api('/api/tasks', {
@@ -215,6 +233,9 @@ async function runTests() {
     });
     const completeFocusRes = await api(`/api/focus/${sessionId}/complete`, { method: 'POST' });
     assert.equal(completeFocusRes.data.coinsAwarded, 0, 'Focus on normal task awards 0 extra coins');
+    const notesRes = await api(`/api/focus/${sessionId}/notes`, { method: 'PATCH', body: JSON.stringify({ notes: 'Covered graph traversal; revisit topological sorting.' }) });
+    assert.equal(notesRes.status, 200);
+    assert.equal(notesRes.data.session.notes, 'Covered graph traversal; revisit topological sorting.');
 
     const dailyTaskRes = await api('/api/tasks', {
       method: 'POST',

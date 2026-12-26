@@ -2,11 +2,14 @@ import bcrypt from 'bcryptjs';
 import { NextFunction, Response } from 'express';
 import { AuthRequest, clearAuthCookie } from '../middleware/auth';
 import { Achievement } from '../models/Achievement';
+import { CalendarIntegration } from '../models/CalendarIntegration';
+import { CalendarOAuthState } from '../models/CalendarOAuthState';
 import { ConsistencyLog } from '../models/ConsistencyLog';
 import { FocusSession } from '../models/FocusSession';
 import { InventoryItem } from '../models/InventoryItem';
 import { LearningTopic } from '../models/LearningTopic';
 import { RecoveryMission } from '../models/RecoveryMission';
+import { PushSubscription } from '../models/PushSubscription';
 import { Task } from '../models/Task';
 import { User } from '../models/User';
 import { Wallet } from '../models/Wallet';
@@ -112,6 +115,9 @@ export async function deleteAccount(req: AuthRequest, res: Response, next: NextF
       RecoveryMission.deleteMany({ userId }),
       ConsistencyLog.deleteMany({ userId }),
       LearningTopic.deleteMany({ userId }),
+      CalendarIntegration.deleteMany({ userId }),
+      CalendarOAuthState.deleteMany({ userId }),
+      PushSubscription.deleteMany({ userId }),
       User.deleteOne({ _id: userId }),
     ]);
 

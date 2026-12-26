@@ -5,6 +5,7 @@ import {
   listFocusSessions,
   pauseFocusSession,
   resumeFocusSession,
+  saveFocusNotes,
   startFocusSession,
 } from '../controllers/focusController';
 import {
@@ -26,6 +27,7 @@ import {
   approveSubtasksSchema,
   createTaskSchema,
   interruptFocusSchema,
+  focusNotesSchema,
   startFocusSchema,
   updateTaskSchema,
 } from '../validators/schemas';
@@ -50,5 +52,6 @@ focusRouter.post('/start', validateBody(startFocusSchema), startFocusSession);
 focusRouter.post('/:id/pause', pauseFocusSession);
 focusRouter.post('/:id/resume', resumeFocusSession);
 focusRouter.post('/:id/complete', completeFocusSession);
+focusRouter.patch('/:id/notes', validateBody(focusNotesSchema), saveFocusNotes);
 focusRouter.post('/:id/cancel', validateBody(interruptFocusSchema), cancelFocusSession);
 focusRouter.post('/:id/interrupt', validateBody(interruptFocusSchema), cancelFocusSession);

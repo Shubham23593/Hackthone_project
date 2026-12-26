@@ -101,6 +101,7 @@ function FocusPageContent() {
     queryClient.invalidateQueries({ queryKey: ['consistency'] });
     queryClient.invalidateQueries({ queryKey: ['wallet'] });
     queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    queryClient.invalidateQueries({ queryKey: ['next-task-suggestion'] });
     queryClient.invalidateQueries({ queryKey: ['analytics-weekly'] });
     queryClient.invalidateQueries({ queryKey: ['analytics-intelligence'] });
   };
@@ -164,6 +165,12 @@ function FocusPageContent() {
       });
       pushToast('Session interrupted early. 0 coins earned.', 'info');
     },
+    onError: (err) => pushToast(extractApiError(err), 'error'),
+  });
+
+  const notesMutation = useMutation({
+    mutationFn: ({ id, notes }: { id: string; notes: string }) => focusApi.saveNotes(id, notes),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['focus'] }); pushToast('Session notes saved.'); },
     onError: (err) => pushToast(extractApiError(err), 'error'),
   });
 
@@ -569,9 +576,9 @@ function FocusPageContent() {
                   {(focusQuery.data?.history || []).map((s) => (
                     <div
                       key={s._id}
-                      className="flex items-center justify-between rounded-2xl bg-[#F7F1E8] px-4 py-3 text-xs"
+                      className="rounded-2xl bg-[#F7F1E8] px-4 py-3 text-xs"
                     >
-                      <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-3"><div className="min-w-0">
                         <p className="font-bold text-[#244B3C] truncate">{s.title}</p>
                         <p className="text-[#907B67]">
                           {s.category} · {s.actualDuration || s.actualMinutes}m / {s.plannedMinutes}m ·{' '}
@@ -594,6 +601,11 @@ function FocusPageContent() {
                           +{s.coinsAwarded}
                         </span>
                       )}
+                      </div>
+                      <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); const form = e.currentTarget; const value = new FormData(form).get('sessionNotes'); notesMutation.mutate({ id: s._id, notes: String(value || '') }); }}>
+                        <textarea name="sessionNotes" defaultValue={s.notes || ''} maxLength={2000} rows={2} placeholder="What did you cover? What should you revisit?" className="min-w-0 flex-1 resize-y rounded-xl border border-[#D6BFA5]/70 bg-[#FFFDF9] px-3 py-2 text-xs text-[#594536]" />
+                        <button disabled={notesMutation.isPending} className="self-end rounded-xl bg-[#244B3C] px-3 py-2 text-[11px] font-bold text-white">Save notes</button>
+                      </form>
                     </div>
                   ))}
                 </div>
