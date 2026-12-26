@@ -22,6 +22,7 @@ import {
 import { useToast } from '@/components/providers/AppProviders';
 import { CircularProgressRing } from '@/components/ui/UiElements';
 import { extractApiError, focusApi, learningApi, tasksApi } from '@/lib/api';
+import SmartNotesPage from '../notes/page';
 
 const PRESETS = [15, 25, 30, 50];
 
@@ -39,6 +40,7 @@ function FocusPageContent() {
     else params.delete('mode');
     const query = params.toString();
     router.replace(query ? `/focus?${query}` : '/focus', { scroll: false });
+    window.dispatchEvent(new CustomEvent('habiterra-focus-mode-change', { detail: nextMode }));
   };
   const [plannedMinutes, setPlannedMinutes] = useState(15);
   const [customMinutes, setCustomMinutes] = useState(20);
@@ -263,6 +265,8 @@ function FocusPageContent() {
   const selectedTopic = topics.find((t) => t._id === activeTopicId) || topics[0] || null;
   const retention = learningQuery.data?.retention;
 
+  if (mode === 'learning') return <SmartNotesPage />;
+
   return (
     <div className="space-y-6">
       {/* Sub-mode Pill Switcher inside Focus Sessions tab */}
@@ -279,12 +283,10 @@ function FocusPageContent() {
           </button>
           <button
             onClick={() => setMode('learning')}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold transition cursor-pointer ${
-              mode === 'learning' ? 'bg-[#244B3C] text-[#FFFDF9]' : 'text-[#594536]'
-            }`}
+            className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold text-[#594536] transition hover:bg-[#F7F1E8]"
           >
             <BookOpen className="h-3.5 w-3.5" />
-            Study & Flashcards (SM-2)
+            Smart Notes
             {(retention?.dueCardsCount || 0) > 0 && (
               <span className="rounded-full bg-[#EBC8C8] px-2 py-0.5 text-[10px] text-[#594536]">
                 {retention?.dueCardsCount} due

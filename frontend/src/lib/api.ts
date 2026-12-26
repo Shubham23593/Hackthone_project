@@ -742,6 +742,14 @@ export const learningApi = {
     );
     return data.topic;
   },
+  updateNote: async (topicId: string, payload: { subject: string; topic: string; notes: string }) => {
+    const { data } = await apiClient.patch<{ success: boolean; topic: LearningTopicEntry }>(`/learning/topics/${topicId}`, payload);
+    return data.topic;
+  },
+  generateNoteFlashcards: async (topicId: string) => {
+    const { data } = await apiClient.post<{ success: boolean; source: 'gemini' | 'deterministic'; cards: Array<{ front: string; back: string }> }>(`/learning/topics/${topicId}/generate-flashcards`);
+    return data;
+  },
   addFlashcard: async (topicId: string, payload: { front: string; back: string }) => {
     const { data } = await apiClient.post<{ success: boolean; topic: LearningTopicEntry }>(
       `/learning/topics/${topicId}/flashcards`,

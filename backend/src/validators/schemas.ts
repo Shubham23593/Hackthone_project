@@ -181,7 +181,13 @@ export const dailyCheckInSchema = z.object({
 export const createLearningTopicSchema = z.object({
   subject: z.string().trim().min(1).max(80),
   topic: z.string().trim().min(2).max(140),
-  notes: z.string().trim().max(2000).optional().default(''),
+  notes: z.string().trim().max(20000).optional().default(''),
+});
+
+export const updateLearningNoteSchema = z.object({
+  subject: z.string().trim().min(1).max(80),
+  topic: z.string().trim().min(2).max(140),
+  notes: z.string().trim().min(1).max(20000),
 });
 
 export const createFlashcardSchema = z.object({

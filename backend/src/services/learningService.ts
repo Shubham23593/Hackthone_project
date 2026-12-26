@@ -1,6 +1,14 @@
 import { Types } from 'mongoose';
 import { IFlashcard, ILearningTopic, LearningTopic } from '../models/LearningTopic';
 import { AppError } from '../utils/appHelpers';
+import { GoogleGenAI } from '@google/genai';
+import { env } from '../config/env';
+import { z } from 'zod';
+
+const noteFlashcardSchema = z.array(z.object({
+  front: z.string().trim().min(3).max(300),
+  back: z.string().trim().min(3).max(1000),
+})).min(1).max(8);
 
 export interface Sm2Result {
   repetitions: number;
@@ -157,6 +165,56 @@ export async function createLearningTopic(params: {
     masteryScore: 25,
   });
   return created;
+}
+
+export async function updateLearningNote(params: {
+  userId: string | Types.ObjectId;
+  topicId: string;
+  subject: string;
+  topic: string;
+  notes: string;
+}) {
+  const note = await LearningTopic.findOne({ _id: params.topicId, userId: params.userId });
+  if (!note) throw new AppError('Note not found', 404, 'TOPIC_NOT_FOUND');
+  note.subject = params.subject.trim();
+  note.topic = params.topic.trim();
+  note.notes = params.notes.trim();
+  await note.save();
+  return note;
+}
+
+export async function suggestFlashcardsFromNote(params: {
+  subject: string;
+  topic: string;
+  notes: string;
+}) {
+  const noteText = params.notes.trim().slice(0, 12_000);
+  if (!noteText) throw new AppError('Add some note content before creating flashcards.', 400, 'NOTE_CONTENT_REQUIRED');
+  if (env.geminiApiKey) {
+    try {
+      const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: `Create up to 8 useful study flashcards only from the supplied student note. Make each front a clear question and each back a concise answer. Do not add facts absent from the note. Return a JSON array with front and back strings.\nSubject: ${params.subject}\nTopic: ${params.topic}\nNote:\n${noteText}`,
+        config: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 1800, httpOptions: { timeout: 15_000 } },
+      });
+      const parsed = noteFlashcardSchema.safeParse(JSON.parse(response.text?.trim() || 'null'));
+      if (parsed.success) return { cards: parsed.data, source: 'gemini' as const };
+    } catch {
+      // Continue with a deterministic, note-only fallback when Gemini is unavailable.
+    }
+  }
+  const statements = noteText
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((line) => line.replace(/^[-*#\d.\s]+/, '').trim())
+    .filter((line) => line.length >= 20)
+    .slice(0, 8);
+  const cards = statements.map((line, index) => ({
+    front: `Recall point ${index + 1} from ${params.topic}`,
+    back: line.slice(0, 1000),
+  }));
+  if (!cards.length) throw new AppError('Add a few complete sentences or bullet points so cards can be suggested.', 400, 'NOTE_TOO_SHORT');
+  return { cards, source: 'deterministic' as const };
 }
 
 export async function addFlashcardToTopic(params: {

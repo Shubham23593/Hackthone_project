@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import mongoose from 'mongoose';
 import { createApp } from '../app';
+import { env } from '../config/env';
 import { InventoryItem } from '../models/InventoryItem';
 import { Task } from '../models/Task';
 import { World } from '../models/World';
@@ -109,9 +110,13 @@ async function runAlgorithmUnitTests() {
   assert.equal(sB.blockedByTitle, 'Setup Database Schema');
 
   // 4. Greedy Scheduler conflict avoidance test
-  const busyStart = new Date(now);
+  // Keep the scheduler fixture independent of the current clock, especially late at night.
+  const targetScheduleDate = new Date(now);
+  targetScheduleDate.setDate(targetScheduleDate.getDate() + 1);
+  targetScheduleDate.setHours(12, 0, 0, 0);
+  const busyStart = new Date(targetScheduleDate);
   busyStart.setHours(18, 0, 0, 0);
-  const busyEnd = new Date(now);
+  const busyEnd = new Date(targetScheduleDate);
   busyEnd.setHours(18, 30, 0, 0);
   const mockBusy = {
     _id: new mongoose.Types.ObjectId(),
@@ -143,7 +148,7 @@ async function runAlgorithmUnitTests() {
       goals: ['DSA and coding'],
       availability: { dailyHours: 3, preferredTiming: 'evening', focusLength: 25 },
     },
-    targetDate: now,
+    targetDate: targetScheduleDate,
   });
   // Blocked task B must be unscheduled; task A scheduled without overlapping 18:00-18:30
   assert.ok(sched.unscheduled.some((u) => u.taskId === idB.toString()));
@@ -240,7 +245,10 @@ async function runApiIntegrationTests() {
     assert.equal(postp.data.task.postponedCount, 1);
 
     // C: Propose & apply schedule
-    const prop = await api('/api/tasks/schedule/propose', { method: 'POST', body: '{}' });
+    const proposedDate = new Date();
+    proposedDate.setDate(proposedDate.getDate() + 1);
+    proposedDate.setHours(12, 0, 0, 0);
+    const prop = await api('/api/tasks/schedule/propose', { method: 'POST', body: JSON.stringify({ targetDate: proposedDate.toISOString() }) });
     assert.equal(prop.status, 200);
     assert.ok(prop.data.blocks.length >= 1);
     const apply = await api('/api/tasks/schedule/apply', {
@@ -281,10 +289,23 @@ async function runApiIntegrationTests() {
     // E: Learning Effectiveness (Topic -> Flashcard -> SM-2 Review -> Immediate vs Delayed Quiz)
     const topicRes = await api('/api/learning/topics', {
       method: 'POST',
-      body: JSON.stringify({ subject: 'Java', topic: 'Spring Boot DI' }),
+      body: JSON.stringify({ subject: 'Java', topic: 'Spring Boot DI', notes: 'Dependency injection gives an object its collaborators. The IoC container manages bean creation and wiring.' }),
     });
     assert.equal(topicRes.status, 201);
     const topicId = topicRes.data.topic._id;
+    const configuredGeminiKey = env.geminiApiKey;
+    env.geminiApiKey = '';
+    const generatedCards = await api(`/api/learning/topics/${topicId}/generate-flashcards`, { method: 'POST' });
+    env.geminiApiKey = configuredGeminiKey;
+    assert.equal(generatedCards.status, 200);
+    assert.equal(generatedCards.data.source, 'deterministic');
+    assert.ok(generatedCards.data.cards.length >= 1, 'Saved note text produces reviewable flashcard suggestions');
+    const editedNote = await api(`/api/learning/topics/${topicId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ subject: 'Java', topic: 'Spring Boot DI', notes: 'Updated note content for dependency injection.' }),
+    });
+    assert.equal(editedNote.status, 200);
+    assert.equal(editedNote.data.topic.notes, 'Updated note content for dependency injection.');
 
     const cardRes = await api(`/api/learning/topics/${topicId}/flashcards`, {
       method: 'POST',

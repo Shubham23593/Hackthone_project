@@ -6,8 +6,11 @@ import {
   listUserLearningTopics,
   recordQuizAttempt,
   reviewFlashcardSm2,
+  suggestFlashcardsFromNote,
+  updateLearningNote,
 } from '../services/learningService';
 import { recordLearningGardenActivity } from '../services/islandProductivityService';
+import { AppError } from '../utils/appHelpers';
 
 export async function getLearningTopics(req: AuthRequest, res: Response, next: NextFunction) {
   try {
@@ -16,6 +19,23 @@ export async function getLearningTopics(req: AuthRequest, res: Response, next: N
   } catch (err) {
     next(err);
   }
+}
+
+export async function patchLearningNote(req: AuthRequest, res: Response, next: NextFunction) {
+  try {
+    const topic = await updateLearningNote({ userId: req.userId!, topicId: String(req.params.id), ...req.body });
+    res.json({ success: true, topic });
+  } catch (err) { next(err); }
+}
+
+export async function postGenerateNoteFlashcards(req: AuthRequest, res: Response, next: NextFunction) {
+  try {
+    const data = await listUserLearningTopics(req.userId!);
+    const topic = data.topics.find((entry) => entry._id.toString() === String(req.params.id));
+    if (!topic) throw new AppError('Note not found', 404, 'TOPIC_NOT_FOUND');
+    const suggestions = await suggestFlashcardsFromNote({ subject: topic.subject, topic: topic.topic, notes: topic.notes });
+    res.json({ success: true, ...suggestions });
+  } catch (err) { next(err); }
 }
 
 export async function postLearningTopic(req: AuthRequest, res: Response, next: NextFunction) {

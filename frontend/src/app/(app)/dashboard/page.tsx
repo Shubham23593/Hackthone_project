@@ -2,16 +2,13 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
   Award,
   BookOpen,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Circle,
-  Clock,
   Coins,
   Flame,
   HeartHandshake,
@@ -31,8 +28,7 @@ import {
 } from 'recharts';
 import { useAuth, useToast } from '@/components/providers/AppProviders';
 import { CircularProgressRing, StatusPill } from '@/components/ui/UiElements';
-import { CozyWorldCanvas } from '@/components/world/CozyWorldCanvas';
-import { analyticsApi, consistencyApi, extractApiError, onboardingApi, tasksApi } from '@/lib/api';
+import { analyticsApi, consistencyApi, onboardingApi, tasksApi } from '@/lib/api';
 
 function getGreeting() {
   const hr = new Date().getHours();
@@ -44,7 +40,6 @@ function getGreeting() {
 export default function DashboardPage() {
   const { user, refreshUser } = useAuth();
   const { pushToast } = useToast();
-  const queryClient = useQueryClient();
   const [showMoreDetails, setShowMoreDetails] = useState(false);
   const [availableMinutes, setAvailableMinutes] = useState(25);
 
@@ -78,26 +73,6 @@ export default function DashboardPage() {
     queryKey: ['analytics-intelligence'],
     queryFn: analyticsApi.getIntelligence,
   });
-  const missionsQuery = useQuery({ queryKey: ['daily-missions'], queryFn: analyticsApi.getDailyMissions });
-
-  const completeTaskMutation = useMutation({
-    mutationFn: (taskId: string) => tasksApi.complete(taskId),
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-      queryClient.invalidateQueries({ queryKey: ['wallet'] });
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['next-task-suggestion'] });
-      queryClient.invalidateQueries({ queryKey: ['analytics-overview'] });
-      queryClient.invalidateQueries({ queryKey: ['analytics-weekly'] });
-      queryClient.invalidateQueries({ queryKey: ['analytics-categories'] });
-      queryClient.invalidateQueries({ queryKey: ['daily-missions'] });
-      if (!res.alreadyCompleted && res.coinsAwarded > 0) {
-        pushToast(`Task completed! Earned +${res.coinsAwarded} HABITERRA Coins.`);
-      }
-    },
-    onError: (err) => pushToast(extractApiError(err), 'error'),
-  });
-
   const dismissTutorialMutation = useMutation({
     mutationFn: () => onboardingApi.save({ tutorialCompleted: true }),
     onSuccess: () => {
@@ -131,8 +106,9 @@ export default function DashboardPage() {
   const helpfulInsights = (intel?.insights || []).filter((i) => i.sufficientData).slice(0, 3);
 
   const firstName = user?.fullName.split(' ')[0] || 'Scholar';
-  const availableTasks = [...(nextTaskQuery.data || [])]
-    .filter((task) => !task.isInbox && !task.isCalendarCommitment && !task.blockedByTitle);
+  const dashboardTasks = [...(nextTaskQuery.data || [])]
+    .filter((task) => !task.isInbox && !task.isCalendarCommitment);
+  const availableTasks = dashboardTasks.filter((task) => !task.blockedByTitle);
   const energyLevel = checkinQuery.data?.todayCheckIn?.energyLevel;
   const fittingTasks = availableTasks.filter((task) => task.estimatedMinutes <= availableMinutes);
   const nextTask = [...(fittingTasks.length ? fittingTasks : availableTasks)]
@@ -233,36 +209,22 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <section className="habiterra-panel flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-        <div className="min-w-0"><div className="flex flex-wrap items-center gap-3"><p className="text-[11px] font-bold uppercase tracking-[.16em] text-[#907B67]">What should I do now?</p><label className="text-[11px] font-semibold text-[#907B67]">I have <select value={availableMinutes} onChange={(e) => setAvailableMinutes(Number(e.target.value))} className="rounded-lg border border-[#D6BFA5] bg-white px-2 py-1 text-[#244B3C]">{[15,25,45,60,90,120].map((m) => <option key={m} value={m}>{m} min</option>)}</select></label></div>{nextTask ? <><h2 className="mt-1 text-lg font-bold text-[#244B3C]">{nextTask.title}</h2><p className="mt-1 text-xs text-[#907B67]">{nextTask.priorityReason || `${nextTask.category} · ${nextTask.estimatedMinutes} min`} · {nextTask.estimatedMinutes} min {nextTask.estimatedMinutes > availableMinutes ? ' (longer than your available window)' : 'fits your available window'}{energyLevel !== undefined ? ` · energy ${energyLevel}/5` : ''}{nextTask.dueDate ? ` · Due ${new Date(nextTask.dueDate).toLocaleDateString()}` : ''}</p></> : <p className="mt-1 text-sm text-[#907B67]">No unblocked tasks are waiting. Capture something new or take a break.</p>}</div>
-        {nextTask && <div className="flex shrink-0 gap-2"><Link href={`/focus?taskId=${nextTask._id}`} className="inline-flex items-center gap-2 rounded-xl bg-[#244B3C] px-4 py-2.5 text-xs font-bold text-white"><Timer className="h-4 w-4" />Focus on this</Link><Link href={`/tasks?task=${nextTask._id}`} className="rounded-xl border border-[#D6BFA5] bg-white px-4 py-2.5 text-xs font-bold text-[#244B3C]">Open task</Link></div>}
+      <section className="habiterra-panel space-y-3 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[.16em] text-[#907B67]">What should I do now?</p>
+            {nextTask && <p className="mt-1 text-xs text-[#907B67]">Suggested: <strong className="text-[#244B3C]">{nextTask.title}</strong> · {nextTask.estimatedMinutes}m{energyLevel !== undefined ? ` · energy ${energyLevel}/5` : ''}</p>}
+          </div>
+          <label className="text-[11px] font-semibold text-[#907B67]">I have <select value={availableMinutes} onChange={(e) => setAvailableMinutes(Number(e.target.value))} className="rounded-lg border border-[#D6BFA5] bg-white px-2 py-1 text-[#244B3C]">{[15,25,45,60,90,120].map((m) => <option key={m} value={m}>{m} min</option>)}</select></label>
+        </div>
+        {dashboardTasks.length ? <div className="divide-y divide-[#E7D4BF]">
+          {dashboardTasks.map((task) => <div key={task._id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2 first:pt-0 last:pb-0">
+            <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-[#244B3C]">{task.title}</p><p className="text-[11px] text-[#907B67]">{task.category} · {task.estimatedMinutes}m{task.dueDate ? ` · due ${new Date(task.dueDate).toLocaleDateString()}` : ''}{task.blockedByTitle ? ` · blocked by ${task.blockedByTitle}` : task.priorityReason ? ` · ${task.priorityReason}` : ''}</p></div>
+            {task.blockedByTitle ? <span className="rounded-lg bg-[#F3DEDC] px-3 py-1.5 text-[11px] font-bold text-[#9b4444]">Blocked</span> : <Link href={`/focus?taskId=${task._id}`} className="rounded-lg bg-[#244B3C] px-3 py-1.5 text-[11px] font-bold text-white">Focus</Link>}
+            <Link href={`/tasks?task=${task._id}`} className="rounded-lg border border-[#D6BFA5] px-3 py-1.5 text-[11px] font-bold text-[#244B3C]">Open</Link>
+          </div>)}
+        </div> : <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F7F1E8] px-3 py-2"><p className="text-xs text-[#907B67]">No unblocked tasks are waiting. Capture something new or take a break.</p><Link href="/tasks" className="text-xs font-bold text-[#244B3C]">Add task →</Link></div>}
       </section>
-
-      {intel?.workload && (
-        <Link href="/consistency" className="habiterra-card flex flex-wrap items-center justify-between gap-3 p-4 transition hover:border-[#A8B9A0]">
-          <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#907B67]">Weekly workload</p><p className="mt-0.5 text-sm font-extrabold text-[#244B3C]">{intel.workload.band} · {intel.workload.score}/100</p><p className="mt-0.5 text-xs text-[#907B67]">{(intel.workload.plannedMinutes / 60).toFixed(1)}h planned of {(intel.workload.availableMinutes / 60).toFixed(1)}h available · {intel.workload.deadlineCount} deadlines this week</p></div>
-          <span className="text-xs font-bold text-[#244B3C]">See why & plan gently →</span>
-        </Link>
-      )}
-
-      {missionsQuery.data && (
-        <section className="habiterra-panel p-5" aria-label="Daily missions">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <div><h2 className="text-base font-bold text-[#244B3C]">Small wins for your island</h2><p className="text-xs text-[#907B67]">Optional daily missions. Rest days never remove progress or rewards.</p></div>
-            <span className="rounded-full bg-[#A8B9A0]/25 px-3 py-1 text-xs font-bold text-[#244B3C]">Knowledge Garden · {missionsQuery.data.knowledgeGarden.points} points</span>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            {missionsQuery.data.missions.map((mission) => (
-              <div key={mission.key} className="rounded-2xl border border-[#E7D4BF] bg-[#FFFDF9] p-3">
-                <div className="flex justify-between gap-2"><p className="text-sm font-bold text-[#244B3C]">{mission.title}</p><span className="shrink-0 text-xs font-bold text-[#907B67]">+{mission.rewardCoins} coins</span></div>
-                <p className="mt-1 text-xs text-[#907B67]">{mission.description}</p>
-                <p className="mt-2 text-xs font-semibold text-[#594536]">{mission.completed ? 'Complete · reward secured' : `${mission.progress}/${mission.target} progress`}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
       {/* Top 4 Clear Overview & Analytics KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {/* Today's Progress */}
@@ -357,141 +319,6 @@ export default function DashboardPage() {
               {overview?.completionRate ?? 0}% tasks done
             </span>
           </div>
-        </div>
-      </div>
-
-      {/* Main Split: Today's Commitments + Virtual World Preview */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Today's Commitments */}
-        <div className="lg:col-span-5 habiterra-panel p-6 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-[#244B3C]">Today’s Commitments</h3>
-              <Link href="/tasks" className="text-xs font-bold text-[#244B3C] hover:underline">
-                View all
-              </Link>
-            </div>
-
-            {data.commitments.length === 0 ? (
-              <div className="rounded-2xl bg-[#F7F1E8] p-6 text-center space-y-2">
-                <p className="text-sm font-semibold text-[#594536]">No commitments scheduled yet.</p>
-                <p className="text-xs text-[#907B67]">Create a study task to start earning coins.</p>
-                <Link
-                  href="/tasks"
-                  className="inline-block mt-2 rounded-xl bg-[#244B3C] px-4 py-2 text-xs font-semibold text-[#FFFDF9]"
-                >
-                  Add First Task
-                </Link>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {data.commitments.slice(0, 5).map((task) => {
-                  const isConsistency = task.taskType === 'consistency';
-                  const done = isConsistency
-                    ? Boolean(task.completedToday)
-                    : task.status === 'completed';
-                  return (
-                    <div
-                      key={task._id}
-                      className={`flex items-center gap-3 rounded-2xl border px-3.5 py-3 transition ${
-                        done
-                          ? 'border-[#A8B9A0]/50 bg-[#A8B9A0]/15 opacity-75'
-                          : 'border-[#D6BFA5]/50 bg-[#F7F1E8]/60'
-                      }`}
-                    >
-                      <button
-                        disabled={done || completeTaskMutation.isPending}
-                        onClick={() => completeTaskMutation.mutate(task._id)}
-                        className="text-[#244B3C] shrink-0 cursor-pointer disabled:cursor-default"
-                        aria-label={`Complete ${task.title}`}
-                      >
-                        {done ? (
-                          <CheckCircle2 className="h-5 w-5 text-[#244B3C]" />
-                        ) : (
-                          <Circle className="h-5 w-5 text-[#907B67] hover:text-[#244B3C]" />
-                        )}
-                      </button>
-                      <div className="min-w-0 flex-1">
-                        <p
-                          className={`truncate text-sm font-semibold ${
-                            done ? 'line-through text-[#907B67]' : 'text-[#594536]'
-                          }`}
-                        >
-                          {task.title}
-                        </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#907B67]">
-                          <span className="rounded-full bg-[#FFFDF9] px-2 py-0.5 font-semibold text-[#244B3C]">
-                            {isConsistency ? '+10 Daily' : '+2 Coins'}
-                          </span>
-                          <span>{task.category}</span>
-                          <span className="inline-flex items-center gap-0.5">
-                            <Clock className="h-3 w-3" />
-                            {task.estimatedMinutes}m
-                          </span>
-                        </div>
-                      </div>
-                      {!done && (
-                        <Link
-                          href={`/focus?taskId=${task._id}`}
-                          className="shrink-0 rounded-xl bg-[#244B3C] px-2.5 py-1 text-[11px] font-bold text-[#FFFDF9]"
-                        >
-                          Focus
-                        </Link>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="mt-5 pt-4 border-t border-[#D6BFA5]/40">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#907B67] mb-2">
-              Recent Coin Activity
-            </p>
-            <div className="space-y-1.5">
-              {data.wallet.recentTransactions.slice(0, 3).map((tx) => (
-                <div key={tx._id} className="flex items-center justify-between text-xs">
-                  <span className="truncate text-[#594536] max-w-[72%]">{tx.description}</span>
-                  <span
-                    className={`font-bold ${
-                      tx.type === 'spend' ? 'text-[#907B67]' : 'text-[#244B3C]'
-                    }`}
-                  >
-                    {tx.type === 'spend' ? '-' : '+'}
-                    {tx.amount}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Virtual World Preview */}
-        <div className="lg:col-span-7 habiterra-panel p-6 flex flex-col justify-between">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-            <div>
-              <h3 className="text-lg font-bold text-[#244B3C]">{data.world.name}</h3>
-              <p className="text-xs text-[#907B67]">
-                {data.worldObjects.length} structures &amp; trees · Happiness{' '}
-                {data.world.cityMetrics?.happinessScore ?? 55}/100 · Level {data.world.expansionLevel}
-              </p>
-            </div>
-            <Link
-              href="/world"
-              className="inline-flex items-center gap-2 rounded-2xl bg-[#244B3C] px-4 py-2.5 text-xs font-bold text-[#FFFDF9] hover:bg-[#19392E]"
-            >
-              Visit My City
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-
-          <CozyWorldCanvas world={data.world} objects={data.worldObjects} zoom={0.98} />
-          {data.world.cityMetrics?.recommendations?.[0] && (
-            <p className="mt-3 rounded-2xl bg-[#F7F1E8] px-3.5 py-2 text-xs text-[#594536]">
-              <strong>City Tip:</strong> {data.world.cityMetrics.recommendations[0]}
-            </p>
-          )}
         </div>
       </div>
 

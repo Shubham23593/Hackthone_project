@@ -18,7 +18,7 @@ HABITERRA provides one account-based workspace for planning and tracking study a
 - Onboarding for student goals and availability.
 - Task creation, prioritization, postponement, completion, and AI-assisted task breakdown.
 - Focus sessions linked to tasks, with pause, resume, completion, and progress tracking.
-- Learning topics, flashcards, review scheduling, and quiz attempts.
+- Smart Notes for typed or uploaded plain-text/Markdown notes, Gemini-assisted flashcard suggestions, recall quizzes, and topic mastery review.
 - Consistency check-ins and recovery missions.
 - Analytics for focus, task completion, workload, and productivity patterns.
 - Day, week, and month task planning with schedule proposals, conflict checks, manual block locking, and availability-aware planning.
@@ -174,5 +174,6 @@ The repository contains the application source and local-development instruction
 - Email/password accounts are the supported authentication method.
 - Password reset tokens are returned only in development. Production email delivery is not configured, so production password reset requires an email provider integration before it can deliver reset links.
 - Productivity insights are based on activity recorded in HABITERRA and should be interpreted as planning aids, not academic or health assessments.
+- Smart Notes uploads currently accept `.txt`, `.md`, and `.markdown` files; PDF and Word document text extraction is not included.
 - AI features are optional and may use deterministic fallback behavior when Gemini is not configured or unavailable.
 - In-app coins and world items are application rewards, not monetary currency.

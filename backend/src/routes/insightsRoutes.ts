@@ -20,6 +20,8 @@ import {
   postFlashcard,
   postFlashcardReview,
   postLearningTopic,
+  patchLearningNote,
+  postGenerateNoteFlashcards,
   postQuizAttempt,
 } from '../controllers/learningController';
 import { requireAuth } from '../middleware/auth';
@@ -31,6 +33,7 @@ import {
   mentorChatSchema,
   recordQuizSchema,
   reviewFlashcardSchema,
+  updateLearningNoteSchema,
 } from '../validators/schemas';
 
 export const consistencyRouter = Router();
@@ -57,6 +60,8 @@ export const learningRouter = Router();
 learningRouter.use(requireAuth);
 learningRouter.get('/topics', getLearningTopics);
 learningRouter.post('/topics', validateBody(createLearningTopicSchema), postLearningTopic);
+learningRouter.patch('/topics/:id', validateBody(updateLearningNoteSchema), patchLearningNote);
+learningRouter.post('/topics/:id/generate-flashcards', postGenerateNoteFlashcards);
 learningRouter.post('/topics/:id/flashcards', validateBody(createFlashcardSchema), postFlashcard);
 learningRouter.post(
   '/topics/:id/flashcards/:cardId/review',

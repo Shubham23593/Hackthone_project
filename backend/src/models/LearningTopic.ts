@@ -58,7 +58,7 @@ const learningTopicSchema = new Schema<ILearningTopic>(
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     subject: { type: String, required: true, trim: true, maxlength: 80 },
     topic: { type: String, required: true, trim: true, maxlength: 140 },
-    notes: { type: String, default: '', trim: true, maxlength: 2000 },
+    notes: { type: String, default: '', trim: true, maxlength: 20000 },
     masteryScore: { type: Number, default: 25, min: 0, max: 100 },
     flashcards: { type: [flashcardSchema], default: [] },
     quizAttempts: { type: [quizAttemptSchema], default: [] },

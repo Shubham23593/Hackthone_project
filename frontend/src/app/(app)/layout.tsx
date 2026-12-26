@@ -35,7 +35,7 @@ const NAV_ITEMS = [
   { group: 'Plan', href: '/tasks', path: '/tasks', label: 'Tasks & Calendar', icon: CheckSquare },
   { group: 'Plan', href: '/life', path: '/life', label: 'Life Planner', icon: CalendarDays },
   { group: 'Plan', href: '/focus', path: '/focus', label: 'Focus Timer', icon: Timer },
-  { group: 'Learn', href: '/focus?mode=learning', path: '/focus', label: 'Study & Flashcards', icon: BookOpen },
+  { group: 'Learn', href: '/focus?mode=learning', path: '/focus', label: 'Smart Notes', icon: BookOpen },
   { group: 'Insights', href: '/dashboard#progress-analytics', path: '/consistency', label: 'Consistency & Analytics', icon: Flame },
   { group: 'Insights', href: '/mentor', path: '/mentor', label: 'AI Mentor', icon: Bot },
   { group: 'My Island', href: '/world', path: '/world', label: 'Island', icon: Globe2 },
@@ -54,6 +54,33 @@ export default function AppShellLayout({ children }: { children: React.ReactNode
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState<'timer' | 'learning'>('timer');
+
+  useEffect(() => {
+    const syncFocusMode = () => {
+      setFocusMode(new URLSearchParams(window.location.search).get('mode') === 'learning' ? 'learning' : 'timer');
+    };
+    const handleFocusModeChange = (event: Event) => {
+      const mode = (event as CustomEvent<'timer' | 'learning'>).detail;
+      if (mode === 'timer' || mode === 'learning') setFocusMode(mode);
+      else syncFocusMode();
+    };
+    syncFocusMode();
+    window.addEventListener('popstate', syncFocusMode);
+    window.addEventListener('habiterra-focus-mode-change', handleFocusModeChange);
+    return () => {
+      window.removeEventListener('popstate', syncFocusMode);
+      window.removeEventListener('habiterra-focus-mode-change', handleFocusModeChange);
+    };
+  }, [pathname]);
+
+  const isNavItemActive = (item: (typeof NAV_ITEMS)[number]) => {
+    if (item.path === '/focus') {
+      const itemMode = item.href.includes('mode=learning') ? 'learning' : 'timer';
+      return focusMode === itemMode;
+    }
+    return pathname === item.path || pathname.startsWith(`${item.path}/`);
+  };
 
   useEffect(() => {
     if (!loading && !user) {
@@ -120,11 +147,12 @@ export default function AppShellLayout({ children }: { children: React.ReactNode
                 {!collapsed && <p className="mb-1 px-3.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#A18A73]">{group}</p>}
                 <div className="space-y-0.5">
                   {NAV_ITEMS.filter((item) => item.group === group).map((item) => {
-                    const active = pathname === item.path || pathname.startsWith(`${item.path}/`);
+                    const active = isNavItemActive(item);
                     return (
                       <Link
                         key={item.href}
                         href={item.href}
+                        onClick={() => { if (item.path === '/focus') setFocusMode(item.href.includes('mode=learning') ? 'learning' : 'timer'); }}
                         title={collapsed ? item.label : undefined}
                         className={`flex items-center gap-3 rounded-2xl px-3.5 py-2 text-sm font-semibold transition ${
                           active
@@ -202,12 +230,12 @@ export default function AppShellLayout({ children }: { children: React.ReactNode
                     <p className="mb-1 px-3.5 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#A18A73]">{group}</p>
                     <div className="space-y-0.5">
                       {NAV_ITEMS.filter((item) => item.group === group).map((item) => {
-                        const active = pathname === item.path || pathname.startsWith(`${item.path}/`);
+                        const active = isNavItemActive(item);
                         return (
                           <Link
                             key={item.href}
                             href={item.href}
-                            onClick={() => setMobileOpen(false)}
+                            onClick={() => { setMobileOpen(false); if (item.path === '/focus') setFocusMode(item.href.includes('mode=learning') ? 'learning' : 'timer'); }}
                             className={`flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-semibold ${
                               active ? 'bg-[#244B3C] text-[#FFFDF9]' : 'text-[#594536] hover:bg-[#F7F1E8]'
                             }`}
