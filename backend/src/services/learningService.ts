@@ -194,7 +194,7 @@ export async function suggestFlashcardsFromNote(params: {
     try {
       const ai = new GoogleGenAI({ apiKey: env.geminiApiKey });
       const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: env.geminiModel,
         contents: `Create up to 8 useful study flashcards only from the supplied student note. Make each front a clear question and each back a concise answer. Do not add facts absent from the note. Return a JSON array with front and back strings.\nSubject: ${params.subject}\nTopic: ${params.topic}\nNote:\n${noteText}`,
         config: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 1800, httpOptions: { timeout: 15_000 } },
       });

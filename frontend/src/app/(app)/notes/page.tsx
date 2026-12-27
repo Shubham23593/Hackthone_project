@@ -33,6 +33,26 @@ export default function SmartNotesPage() {
   const noteTitle = isCreating || editingActiveNote ? title : activeNote?.topic || '';
   const noteSubject = isCreating || editingActiveNote ? subject : activeNote?.subject || 'Academics';
   const noteBody = isCreating || editingActiveNote ? body : activeNote?.notes || '';
+  const updateActiveDraft = (field: 'title' | 'subject' | 'body', value: string) => {
+    if (activeNote && !isCreating && !editingActiveNote) {
+      setTitle(field === 'title' ? value : activeNote.topic);
+      setSubject(field === 'subject' ? value : activeNote.subject);
+      setBody(field === 'body' ? value : activeNote.notes);
+      setEditedNoteId(activeNote._id);
+      return;
+    }
+    if (field === 'title') setTitle(value);
+    else if (field === 'subject') setSubject(value);
+    else setBody(value);
+  };
+  const selectNote = (noteId: string) => {
+    setActiveId(noteId);
+    setIsCreating(false);
+    setEditedNoteId(null);
+    setSuggestions([]);
+    setQuizRun(null);
+    setLastQuizScore(null);
+  };
 
   const invalidate = () => {
     client.invalidateQueries({ queryKey: ['learning-topics'] });
@@ -45,7 +65,7 @@ export default function SmartNotesPage() {
   });
   const saveMutation = useMutation({
     mutationFn: () => activeNote ? learningApi.updateNote(activeNote._id, { subject: noteSubject, topic: noteTitle.trim(), notes: noteBody.trim() }) : Promise.reject(new Error('Select or create a note first.')),
-    onSuccess: () => { invalidate(); pushToast('Note updated.'); },
+    onSuccess: () => { invalidate(); setEditedNoteId(null); pushToast('Note updated.'); },
     onError: (error) => pushToast(extractApiError(error), 'error'),
   });
   const suggestMutation = useMutation({
@@ -104,15 +124,15 @@ export default function SmartNotesPage() {
 
       <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
         <aside className="space-y-4">
-          <section className="habiterra-panel p-4"><h2 className="mb-3 text-sm font-bold text-[#244B3C]">Your notes</h2>{notes.length ? <div className="space-y-2">{notes.map((note) => <button key={note._id} onClick={() => { setActiveId(note._id); setIsCreating(false); setEditedNoteId(null); setSuggestions([]); setQuizRun(null); setLastQuizScore(null); }} className={`w-full rounded-xl border p-3 text-left ${activeNote?._id === note._id && !isCreating ? 'border-[#244B3C] bg-[#E8EFE5]' : 'border-[#E7D4BF] bg-white'}`}><span className="block truncate text-sm font-bold text-[#244B3C]">{note.topic}</span><span className="text-xs text-[#907B67]">{note.subject} · {note.flashcards.length} cards</span></button>)}</div> : <p className="text-xs text-[#907B67]">No notes yet. Create one or upload a text file.</p>}</section>
-          <section className="habiterra-panel p-4"><h2 className="mb-2 inline-flex items-center gap-2 text-sm font-bold text-[#244B3C]"><Brain className="h-4 w-4" />Topics to revisit</h2>{weakestNotes.length ? <div className="space-y-2">{weakestNotes.map((note) => <button key={note._id} onClick={() => { setActiveId(note._id); setIsCreating(false); }} className="block w-full rounded-xl bg-[#F7F1E8] p-3 text-left"><span className="block text-xs font-bold text-[#244B3C]">{note.topic}</span><span className="text-[11px] text-[#907B67]">{note.subject} · {note.masteryScore}% mastery</span></button>)}</div> : <p className="text-xs text-[#907B67]">Take a quiz on a note to see which topics may need more practice.</p>}</section>
+          <section className="habiterra-panel p-4"><h2 className="mb-3 text-sm font-bold text-[#244B3C]">Your notes</h2>{notes.length ? <div className="space-y-2">{notes.map((note) => <button key={note._id} onClick={() => selectNote(note._id)} className={`w-full rounded-xl border p-3 text-left ${activeNote?._id === note._id && !isCreating ? 'border-[#244B3C] bg-[#E8EFE5]' : 'border-[#E7D4BF] bg-white'}`}><span className="block truncate text-sm font-bold text-[#244B3C]">{note.topic}</span><span className="text-xs text-[#907B67]">{note.subject} · {note.flashcards.length} cards</span></button>)}</div> : <p className="text-xs text-[#907B67]">No notes yet. Create one or upload a text file.</p>}</section>
+          <section className="habiterra-panel p-4"><h2 className="mb-2 inline-flex items-center gap-2 text-sm font-bold text-[#244B3C]"><Brain className="h-4 w-4" />Topics to revisit</h2>{weakestNotes.length ? <div className="space-y-2">{weakestNotes.map((note) => <button key={note._id} onClick={() => selectNote(note._id)} className="block w-full rounded-xl bg-[#F7F1E8] p-3 text-left"><span className="block text-xs font-bold text-[#244B3C]">{note.topic}</span><span className="text-[11px] text-[#907B67]">{note.subject} · {note.masteryScore}% mastery</span></button>)}</div> : <p className="text-xs text-[#907B67]">Take a quiz on a note to see which topics may need more practice.</p>}</section>
         </aside>
 
         <main className="space-y-4">
           <section className="habiterra-panel space-y-3 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-bold text-[#244B3C]">{isCreating ? 'Create a note' : activeNote ? 'Note editor' : 'Start your first note'}</h2><label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#D6BFA5] bg-white px-3 py-2 text-xs font-bold text-[#244B3C]"><FileUp className="h-4 w-4" />Upload .txt / .md<input type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" className="hidden" onChange={(event) => { void loadFile(event.target.files?.[0]); event.currentTarget.value = ''; }} /></label></div>
-            <div className="grid gap-3 sm:grid-cols-[1fr_220px]"><label className="text-xs font-bold text-[#594536]">Note title<input value={noteTitle} maxLength={140} onChange={(event) => { setTitle(event.target.value); if (activeNote && !isCreating) setEditedNoteId(activeNote._id); }} placeholder="e.g. Photosynthesis — lecture 3" className="mt-1 w-full rounded-xl border border-[#D6BFA5] bg-white px-3 py-2.5 text-sm font-normal" /></label><label className="text-xs font-bold text-[#594536]">Subject<input value={noteSubject} maxLength={80} onChange={(event) => { setSubject(event.target.value); if (activeNote && !isCreating) setEditedNoteId(activeNote._id); }} placeholder="e.g. Biology" className="mt-1 w-full rounded-xl border border-[#D6BFA5] bg-white px-3 py-2.5 text-sm font-normal" /></label></div>
-            <label className="block text-xs font-bold text-[#594536]">Your notes<textarea value={noteBody} maxLength={20000} onChange={(event) => { setBody(event.target.value); if (activeNote && !isCreating) setEditedNoteId(activeNote._id); }} rows={10} placeholder="Type your class notes, definitions, examples, or questions here…" className="mt-1 w-full resize-y rounded-xl border border-[#D6BFA5] bg-white px-3 py-3 text-sm font-normal leading-6" /></label>
+            <div className="grid gap-3 sm:grid-cols-[1fr_220px]"><label className="text-xs font-bold text-[#594536]">Note title<input value={noteTitle} maxLength={140} onChange={(event) => updateActiveDraft('title', event.target.value)} placeholder="e.g. Photosynthesis — lecture 3" className="mt-1 w-full rounded-xl border border-[#D6BFA5] bg-white px-3 py-2.5 text-sm font-normal" /></label><label className="text-xs font-bold text-[#594536]">Subject<input value={noteSubject} maxLength={80} onChange={(event) => updateActiveDraft('subject', event.target.value)} placeholder="e.g. Biology" className="mt-1 w-full rounded-xl border border-[#D6BFA5] bg-white px-3 py-2.5 text-sm font-normal" /></label></div>
+            <label className="block text-xs font-bold text-[#594536]">Your notes<textarea value={noteBody} maxLength={20000} onChange={(event) => updateActiveDraft('body', event.target.value)} rows={10} placeholder="Type your class notes, definitions, examples, or questions here…" className="mt-1 w-full resize-y rounded-xl border border-[#D6BFA5] bg-white px-3 py-3 text-sm font-normal leading-6" /></label>
             <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[11px] text-[#907B67]">{noteBody.length.toLocaleString()} / 20,000 characters · saved to your account</span><button disabled={!noteTitle.trim() || !noteBody.trim() || createMutation.isPending || saveMutation.isPending} onClick={() => isCreating || !activeNote ? createMutation.mutate() : saveMutation.mutate()} className="inline-flex items-center gap-2 rounded-xl bg-[#244B3C] px-4 py-2 text-xs font-bold text-white disabled:opacity-50"><Save className="h-4 w-4" />{createMutation.isPending || saveMutation.isPending ? 'Saving…' : 'Save note'}</button></div>
           </section>
 

@@ -141,8 +141,9 @@ ${JSON.stringify(ctx, null, 2)}`;
     const prompt = `${systemPrompt}\n\n${conversationText ? `Recent conversation:\n${conversationText}\n\n` : ''}Student: ${params.message}\nMentor:`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: env.geminiModel,
       contents: prompt,
+      config: { httpOptions: { timeout: 15_000 } },
     });
 
     const text = response.text?.trim();

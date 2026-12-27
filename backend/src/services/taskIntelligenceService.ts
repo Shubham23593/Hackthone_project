@@ -222,7 +222,7 @@ Prerequisite task: ${dependencyTitle || 'none'}
 Parent estimate: ${estimatedMinutes} minutes`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: env.geminiModel,
       contents: prompt,
       config: {
         responseMimeType: 'application/json',

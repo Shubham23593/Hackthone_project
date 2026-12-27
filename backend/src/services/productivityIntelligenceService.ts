@@ -640,10 +640,11 @@ export async function generateProductivityIntelligence(userId: string | Types.Ob
         decisionRule,
       };
       const res = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: env.geminiModel,
         contents: `Summarize these verified student productivity metrics in 2 calm, practical sentences. Do not invent any numbers not listed here:\n${JSON.stringify(
           facts
         )}`,
+        config: { httpOptions: { timeout: 15_000 } },
       });
       narrativeSummary = res.text?.trim() || null;
     } catch {
